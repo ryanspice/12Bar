@@ -42,7 +42,7 @@ try {
     if ($Action -ne 'Verify') {
         & rc.exe /nologo "/fo$work\12bar.res" "/i$PSScriptRoot\assets" "$PSScriptRoot\windows\app.rc"
         $sources = Get-ChildItem -LiteralPath "$PSScriptRoot\windows" -Filter '*.cpp' | Sort-Object Name
-        & cl.exe /nologo /std:c++20 /Zc:__cplusplus /utf-8 /permissive- /EHsc /O2 /MT /W4 /WX /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN "/I$work" @($sources.FullName) /link /SUBSYSTEM:WINDOWS /OUT:12Bar-Blood.exe 12bar.res twelve.lib user32.lib gdi32.lib msimg32.lib shell32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib dwmapi.lib windowscodecs.lib d2d1.lib dwrite.lib shlwapi.lib uuid.lib windowsapp.lib shcore.lib propsys.lib iphlpapi.lib ws2_32.lib wlanapi.lib version.lib
+        & cl.exe /nologo /std:c++20 /Zc:__cplusplus /utf-8 /permissive- /EHsc /O2 /MT /W4 /WX /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN "/I$work" @($sources.FullName) /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'" /OUT:12Bar-Blood.exe 12bar.res twelve.lib user32.lib gdi32.lib msimg32.lib shell32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib dwmapi.lib windowscodecs.lib d2d1.lib dwrite.lib shlwapi.lib uuid.lib windowsapp.lib shcore.lib propsys.lib iphlpapi.lib ws2_32.lib wlanapi.lib version.lib
         if ($Action -eq 'Host') { return }
     }
     $test=[IO.Directory]::CreateDirectory("$work\verify-$(Get-Date -Format yyyyMMdd-HHmmss-fff)").FullName
