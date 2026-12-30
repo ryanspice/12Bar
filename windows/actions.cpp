@@ -295,6 +295,7 @@ void DesktopBar::choose(int id,int dir) {
         if (id==K_TRAY_ICONS) applyTray();
         if (id==K_UPDATES && !smoke) setUpdates(model.prefs[id]!=0);
     } else return;
+    model.arrangePins();
     model.resolveStyle();
     if (model.flow.hidden && !manualHide && !model.prefs[K_AUTO_HIDE]) tb_event(&model.flow,1,K_REVEAL,0);
     geometry();

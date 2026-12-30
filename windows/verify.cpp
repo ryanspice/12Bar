@@ -259,15 +259,20 @@ int verify() {
         const auto front=m.active;
         vector<Scene> states;
         vector<Model> models;
-        auto add=[&](int width,int title) { Scene s; s.layout(m.view(width,1080,title)); states.push_back(s); models.push_back(m); };
+        auto add=[&](int width,int title) { Scene s; s.layout(m,width,1080,title); states.push_back(s); models.push_back(m); };
         for (int width:{800,1366,3840}) for (size_t apps:{0,1,2,5}) for (int kind=0;kind<8;++kind) {
             m.running.assign(windows.begin(),windows.begin()+static_cast<ptrdiff_t>(apps));
-            m.active=kind<2?front:kind<5?Target{}:m.pins[kind==5?0:kind==6?2:3];  // the last three are pinned apps in front
+            // The last three have a pinned app in front, and what was in front before it comes next.
+            m.active=kind<2?front:kind<5?Target{}:m.pins[kind==5?0:kind==6?2:3];
+            if (kind>4) m.running.insert(m.running.begin(),front);
+            if (kind==7 && apps>1) std::rotate(m.running.begin(),m.running.begin()+2,m.running.begin()+3);
             m.prefs.set(K_FOLLOW,1);
+            m.arrangePins();
             m.prefs.set(K_IDLE_SEARCH,kind==3?0:1);
             m.flow.panel=kind==4?K_SEARCH:0;
             add(width,kind==0?120:kind==1?380:kind<5?0:200);
-            if (kind>4 && width==3840) check(states.back().find(K_ANCHOR)->arg==(kind==5?2:kind==6?4:5),"rail moves to the pinned app");
+            for (size_t i=0;i<states.back().count;++i) if (const int id=states.back().tiles[i].id; id>=K_PIN && id<K_APP)
+                check(m.target(id) && !sameApp(*m.target(id),m.active),"the app in front is not also a pin");
         }
         auto stacked=[](const Scene& s) {
             auto icon=[&](size_t i){ const int id=s.tiles[i].id; return id>0 && id!=K_EDIT && id!=K_DISMISS && !s.waiting[i]; };
@@ -437,16 +442,69 @@ int verify() {
         apps.links.pinned={link(L"Edge",web,L"--profile-directory=Default",L"MSEdge"),pin};
         apps.rebuildPins();
         check(apps.pins.size()==2 && apps.pins[0].title==L"Chat","a web app pinned twice shows once");
+        auto front=[&] { apps.arrangePins(); return apps.opened.empty()?-1:apps.opened[0]; };
         apps.active=window(L"Chat",web,L"chat.example-1_abc!App");
-        check(apps.view(1920,1080,100).place==1,"web app window belongs to its pin");
+        check(front()==0,"web app window belongs to its pin");
         apps.active=window(L"News",web,L"MSEdge");
-        check(apps.view(1920,1080,100).place==2,"browser window belongs to the browser");
+        check(front()==1,"browser window belongs to the browser");
         apps.active=window(L"Other",web,L"other.example-2_abc!App");
-        check(apps.view(1920,1080,100).place==0,"another web app belongs to neither");
+        check(front()==-1,"another web app belongs to neither");
         apps.togglePin(pin);
         check(apps.pins.size()==1,"unpinning removes both copies");
     }
+    {
+        // Pins leave for the right while they are open. The app in front is
+        // first and the others follow, the last used one nearest.
+        Model m;
+        m.prefs.defaults(); m.prefs.set(K_FOLLOW,1);
+        m.links.pinned={link(L"One",L"C:\\One.exe",L"",L""),link(L"Two",L"C:\\Two.exe",L"",L""),link(L"Three",L"C:\\Three.exe",L"",L"")};
+        m.rebuildPins();
+        auto open=[&](int n,const wchar_t* title,const wchar_t* exe) { auto t=window(title,exe,L""); t.hwnd=reinterpret_cast<HWND>(static_cast<INT_PTR>(n)); return t; };
+        const auto one=open(1000001,L"One",L"C:\\One.exe"), two=open(1000002,L"Two",L"C:\\Two.exe"), other=open(1000003,L"Other",L"C:\\Other.exe");
+        auto rail=[&] {
+            wstring out;
+            const auto v=m.view(1920,1080,100);
+            for (int i=0;i<v.pins;++i) out+=m.target(K_PIN+i)->title+L" ";
+            out+=L"| "+m.active.title+L" |";
+            for (int i=0;i<v.apps;++i) out+=L" "+m.target(K_APP+i)->title;
+            return out;
+        };
+        check(rail()==L"One Two Three |  |","closed pins rest on the left");
+        m.applyWindows({two,other},two.hwnd);
+        check(rail()==L"One Three | Two | Other","an open pin moves to the front");
+        m.applyWindows({one,two,other},one.hwnd);
+        check(rail()==L"Three | One | Two Other","the one before it comes next");
+        m.applyWindows({other,one,two},other.hwnd);
+        check(rail()==L"Three | Other | One Two","last used order");
+        auto tucked=one; tucked.minimized=true;
+        m.applyWindows({other,two,tucked},other.hwnd);
+        check(rail()==L"Three | Other | One Two","minimizing keeps its place in the order");
+        m.applyWindows({two,other,tucked},nullptr);
+        check(rail()==L"Three |  | Other One Two","the desktop in front changes no order");
+        m.applyWindows({other,two},other.hwnd);
+        check(rail()==L"One Three | Other | Two","a closed app's pin returns to its place");
+        m.prefs.set(K_FOLLOW,0); m.arrangePins();
+        check(rail()==L"One Two Three | Other | Two","every pin stays when this is off");
+        m.prefs.set(K_FOLLOW,1); m.prefs.set(K_SHOW_APPS,0); m.arrangePins();
+        check(rail()==L"One Two Three | Other |","pins stay when open apps are not shown");
+        report<<"PASS open pins and last used order"<<std::endl;
+    }
     report<<"PASS app identity, shared programs and Store pins"<<std::endl;
+    {
+        // A site's window that is slow to answer must not pass for its browser.
+        ComPtr<IWICImagingFactory> factory;
+        check(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))),"icon factory");
+        HWND site=CreateWindowExW(0,L"STATIC",L"Site",WS_OVERLAPPED,0,0,10,10,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        SendMessageW(site,WM_SETICON,ICON_BIG,reinterpret_cast<LPARAM>(LoadIconW(nullptr,IDI_SHIELD)));
+        Target t{L"Site",web,web,site,GetCurrentProcessId(),Source::Window};
+        bool guess=false;
+        check(readIcon(factory.Get(),t,&guess) && !guess,"a window's own icon is certain");
+        std::thread([&] { readIcon(factory.Get(),t,&guess); }).join();  // this thread is busy, so nobody answers
+        check(guess,"no answer is marked as a guess");
+        DestroyWindow(site);
+        check(isBrowser(L"C:\\Web\\MSEdge.exe") && isBrowser(L"C:\\Web\\chrome.exe") && !isBrowser(L"C:\\Web\\msedgewebview2.exe"),"browsers are recognised");
+        report<<"PASS site icons"<<std::endl;
+    }
     {
         // No monitor has this handle, so this is the timer used for displays
         // that cannot report a refresh.

@@ -37,7 +37,7 @@ using View = twelve_View;
 
 static_assert(sizeof(Tile) == 24 && offsetof(Tile, arg) == 20);
 static_assert(sizeof(Flow) == 32 && offsetof(Flow, section) == 28);
-static_assert(sizeof(View) == 68 && offsetof(View, place) == 64);
+static_assert(sizeof(View) == 64 && offsetof(View, edge) == 60);
 static_assert(sizeof(wchar_t) == sizeof(uint16_t));
 
 inline int px(double dip, double scale) { return static_cast<int>(std::lround(dip*scale)); }
@@ -52,6 +52,9 @@ inline constexpr int settingsWidth=776, settingsHeight=716;
 struct Scene {
     std::array<Tile,64> tiles{};
     size_t count{};
+    // What each tile shows, so an icon keeps its identity when its position in
+    // the list changes. Empty for controls, which their id already tells apart.
+    std::array<wstring,64> who{};
     // While the rail grows or shrinks, tiles are painted here instead. Clicks
     // always use the final layout.
     std::array<D2D1_RECT_F,64> shown{}, from{};
@@ -68,7 +71,8 @@ struct Scene {
         for (size_t i=0; i<count; ++i) if (tiles[i].id==id) return &tiles[i];
         return nullptr;
     }
-    void layout(const View& v) { count=tb_frame(tiles.data(),tiles.size(),&v,1); }
+    void layout(const View& v) { count=tb_frame(tiles.data(),tiles.size(),&v,1); who.fill({}); }
+    void layout(const struct Model& m,int w,int h,int titleWidth);
     void popup(const Flow& f, int w, int h, int anchor, int total) {
         count=tb_panel(tiles.data(),tiles.size(),&f,1,w,h,anchor,total);
     }
@@ -214,7 +218,9 @@ struct Model {
     Options prefs;
     Flow flow{};
     Target active;
-    vector<Target> running, pins, results;
+    vector<Target> running, pins, results;  // running starts with the last used
+    vector<HWND> recent;    // every window, the last used first
+    vector<int> opened;     // pins that the rail shows among the open apps instead
     Links links;
     vector<TrayIcon> tray;  // the rail's first, then the dropdown's
     // Dimmer, while it runs, in place of the rail's Display shortcut. Kept out
@@ -251,6 +257,7 @@ struct Model {
     bool moveIcon(unsigned token,bool shown,int index);
     void search();
     void rebuildPins();
+    void arrangePins();
     bool isPinned(const Target& t) const;
     void togglePin(const Target& t);
     View view(int w, int h, int titleWidth) const;
@@ -342,14 +349,17 @@ public:
 
 // Icons arrive from other processes and shell extensions. The desktop bar reads
 // them on a worker that hands back plain pixels.
-struct Pixels { UINT width{},height{}; vector<BYTE> bytes; };
+struct Pixels { UINT width{},height{}; vector<BYTE> bytes; bool guess{}; };
 ComPtr<IWICBitmap> convertIcon(IWICImagingFactory* factory,HICON icon);
-ComPtr<IWICBitmap> readIcon(IWICImagingFactory* factory,const Target& target);
+ComPtr<IWICBitmap> readIcon(IWICImagingFactory* factory,const Target& target,bool* guess=nullptr);
+bool isBrowser(const wstring& exe);
+ComPtr<IWICBitmap> resizeIcon(IWICImagingFactory* factory,IWICBitmap* image,UINT size);
 void startIcons(HWND window);
 void stopIcons();
 bool requestIcon(const wstring& key,const Target& target);  // false without a worker
 std::map<wstring,Pixels> takeIcons();
-void storeIcons();
+bool storeIcons();  // whether a picture already shown has changed
+void recheckIcons(const Model& model);  // sites in browser windows set theirs late
 
 void initGraphics();
 void endGraphics();

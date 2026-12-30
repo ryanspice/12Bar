@@ -42,6 +42,7 @@ void DesktopBar::windowsListed(vector<Target> apps) {
     const bool change=fullscreen!=full;
     fullscreen=full;
     const auto updated=model.applyWindows(std::move(apps),current);
+    recheckIcons(model);
     if (fullscreen && change) {
         tb_event(&model.flow,1,K_DISMISS,0);
         syncPanel(false);
@@ -391,13 +392,14 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         frame();
         pacer.handled();
         return 0;
-    case wmIcons:
+    case wmIcons: {
         if (!main) return 0;
-        storeIcons();
-        if (bar.surface.awaiting) stale={0,0,bar.surface.pixelWidth(),bar.surface.pixelHeight()};
-        flyLate|=fly.surface.awaiting && model.flow.panel;
+        const bool changed=storeIcons();
+        if (changed || bar.surface.awaiting) stale={0,0,bar.surface.pixelWidth(),bar.surface.pixelHeight()};
+        flyLate|=(changed || fly.surface.awaiting) && model.flow.panel;
         pacer.run();
         return 0;
+    }
     case wmWindows: {
         auto apps=main?takeWindows():std::nullopt;
         if (apps) windowsListed(std::move(*apps));

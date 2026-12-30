@@ -120,7 +120,7 @@ void Canvas::rail(const Tile& e) {
     }
     if (e.id>=K_PIN) {
         const Target* t=model.target(e.id);
-        picture(t,x,y-1,23*zoom);
+        picture(t,x,y-1,24*zoom);
         if (e.id>=K_APP && t) {
             float w=hot?13.f:5.f;
             fill(rect(x-w/2,r.bottom-6,w,2.5f),1.25f,hot?accent:t->minimized?rule:muted);

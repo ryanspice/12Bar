@@ -134,7 +134,6 @@ pub struct View {
     preview: i32
     rail: i32
     edge: i32
-    place: i32  // of the app in front among the pins, from 1. 0 keeps it apart.
 }
 
 @repr(C, nopad) @derive(Copy)

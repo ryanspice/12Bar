@@ -9,6 +9,9 @@ static ComPtr<IWICImagingFactory> wic;
 static std::map<std::tuple<int,int,bool>,ComPtr<IDWriteTextFormat>> formats;
 static std::unordered_map<wstring,ComPtr<IWICBitmap>> icons;
 static ComPtr<IWICBitmap> avatar;
+// Pictures at the exact size they are painted, with the original kept alive.
+struct Fitted { ComPtr<IWICBitmap> source, image; };
+static std::map<std::pair<IWICBitmap*,UINT>,Fitted> fitted;
 static ComPtr<IWICBitmap> backdrop;
 static size_t avatarSize{};
 
@@ -19,7 +22,7 @@ void initGraphics() {
     require(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic))),"WIC initialization");
 }
 void endGraphics() {
-    icons.clear(); avatar.Reset(); avatarSize=0;
+    icons.clear(); fitted.clear(); avatar.Reset(); avatarSize=0;
     formats.clear(); backdrop.Reset(); wic.Reset(); dw.Reset(); d2.Reset();
 }
 Surface::~Surface() { clear(); }
@@ -302,8 +305,29 @@ void Canvas::symbol(const wstring& value,float x,float y,float size,Color c) {
     word(value,rect(x-size,y-size,size*2,size*2),size,c,false,true,true);
 }
 
-static bool drawImage(ID2D1RenderTarget* rt,IWICBitmap* image,Rect dest,bool circle) {
-    if (!image) return false;
+static bool drawImage(ID2D1RenderTarget* rt,IWICBitmap* image,Rect dest,bool circle,double scale) {
+    UINT w=0,h=0;
+    if (!image || FAILED(image->GetSize(&w,&h)) || !w || !h) return false;
+    const float unit=static_cast<float>(scale);
+    float side=(dest.right-dest.left)*unit;
+    // A picture made for almost this size looks best untouched.
+    if (!circle && w==h && f(static_cast<int>(w))<side && f(static_cast<int>(w))>=side*.85f) {
+        const float x=midX(dest), y=midY(dest), half=f(static_cast<int>(w))/unit/2;
+        dest={x-half,y-half,x+half,y+half};
+        side=f(static_cast<int>(w));
+    }
+    const UINT size=std::max(1u,static_cast<UINT>(std::ceil(side-.01f)));
+    // At rest it sits on whole pixels. While it grows it moves smoothly.
+    if (std::abs(side-std::round(side))<.01f) {
+        const float x=std::round(dest.left*unit)/unit, y=std::round(dest.top*unit)/unit;
+        dest={x,y,x+side/unit,y+side/unit};
+    }
+    if (w!=size || h!=size) {
+        if (fitted.size()>768) fitted.clear();
+        auto& entry=fitted[{image,size}];
+        if (!entry.image) entry={image,resizeIcon(wic.Get(),image,size)};
+        if (entry.image) image=entry.image.Get();
+    }
     ComPtr<ID2D1Bitmap> bmp;
     if (FAILED(rt->CreateBitmapFromWicBitmap(image,&bmp))) return false;
     ComPtr<ID2D1Layer> layer;
@@ -317,17 +341,46 @@ static bool drawImage(ID2D1RenderTarget* rt,IWICBitmap* image,Rect dest,bool cir
     return true;
 }
 
-void storeIcons() {
+bool storeIcons() {
+    bool changed=false;
     for (auto& [key,image]:takeIcons()) {
         auto& slot=icons[key];
+        if (slot && !image.bytes.empty()) {
+            if (image.guess) continue;
+            UINT w=0,h=0;
+            vector<BYTE> old(image.bytes.size());
+            if (SUCCEEDED(slot->GetSize(&w,&h)) && w==image.width && h==image.height &&
+                SUCCEEDED(slot->CopyPixels(nullptr,w*4,static_cast<UINT>(old.size()),old.data())) && old==image.bytes) continue;
+            changed=true;
+        }
         if (!image.bytes.empty()) wic->CreateBitmapFromMemory(image.width,image.height,GUID_WICPixelFormat32bppPBGRA,
             image.width*4,static_cast<UINT>(image.bytes.size()),image.bytes.data(),slot.ReleaseAndGetAddressOf());
     }
+    return changed;
+}
+
+static wstring iconKey(const Target& t) { return t.key()+L"|"+std::to_wstring(reinterpret_cast<uintptr_t>(t.hwnd)); }
+
+void recheckIcons(const Model& m) {
+    struct Seen { wstring title; ULONGLONG due{}; };
+    static std::map<HWND,Seen> seen;
+    const auto now=GetTickCount64();
+    if (seen.size()>256) seen.clear();
+    auto look=[&](const Target& t) {
+        if (!t.hwnd || isShellPath(t.path) || !isBrowser(t.exe) || !icons.contains(iconKey(t))) return;
+        auto& entry=seen[t.hwnd];
+        if (entry.title!=t.title) { entry.title=t.title; entry.due=0; }
+        if (now<entry.due) return;
+        entry.due=now+10000;
+        requestIcon(iconKey(t),t);
+    };
+    look(m.active);
+    for (const auto& t:m.running) look(t);
 }
 
 void Canvas::picture(const Target* t,float x,float y,float size) {
     if (!t) { logo(x,y,size*.86f); return; }
-    auto key=t->key()+L"|"+std::to_wstring(reinterpret_cast<uintptr_t>(t->hwnd));
+    const auto key=iconKey(*t);
     if (icons.size()>384) icons.clear();
     auto it=icons.find(key);
     auto dest=rect(x-size/2,y-size/2,size,size);
@@ -339,7 +392,7 @@ void Canvas::picture(const Target* t,float x,float y,float size) {
         }
         it=icons.emplace(key,readIcon(wic.Get(),*t)).first;
     }
-    if (!drawImage(rt,it->second.Get(),dest,false)) {
+    if (!drawImage(rt,it->second.Get(),dest,false,surface.scale)) {
         gradient(dest,size*.27f,color(0x378cef),color(0x6147d6),true);
         word(nameInitials(t->title),dest,size*.48f,color(0xffffff),true,true);
     }
@@ -349,7 +402,7 @@ ComPtr<IWICBitmap> decodeIcon(HICON icon) { return convertIcon(wic.Get(),icon); 
 
 void Canvas::trayIcon(const TrayIcon& icon,float x,float y,float size) {
     const auto dest=rect(x-size/2,y-size/2,size,size);
-    if (!drawImage(rt,icon.image.Get(),dest,false)) fill(dest,size*.27f,hover);
+    if (!drawImage(rt,icon.image.Get(),dest,false,surface.scale)) fill(dest,size*.27f,hover);
 }
 
 void Canvas::profile(float x,float y,float size) {
@@ -370,7 +423,7 @@ void Canvas::profile(float x,float y,float size) {
             wic->CreateBitmapFromSource(converter.Get(),WICBitmapCacheOnLoad,&avatar);
     }
     auto r=rect(x-size/2,y-size/2,size,size);
-    if (!drawImage(rt,avatar.Get(),r,true)) {
+    if (!drawImage(rt,avatar.Get(),r,true,surface.scale)) {
         gradient(r,size/2,color(0x3789da),color(0x6555ce),true);
         word(model.initials,r,size*.42f,color(0xffffff),true,true);
     }

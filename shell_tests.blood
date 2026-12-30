@@ -1,7 +1,7 @@
 namespace twelve
 
 priv fn model(width: i32) -> View {
-    View { width: width, height: 1080, offset_x: 0, icons: 9, pins: 14, apps: 27, focused: 1, title: 196, media: 2, left: 1, hidden: 0, expanded: 0, show_clock: 1, preview: 0, rail: 44, edge: 14, place: 0 }
+    View { width: width, height: 1080, offset_x: 0, icons: 9, pins: 14, apps: 27, focused: 1, title: 196, media: 2, left: 1, hidden: 0, expanded: 0, show_clock: 1, preview: 0, rail: 44, edge: 14 }
 }
 
 priv fn resting() -> Flow {
@@ -84,7 +84,6 @@ test "center never drifts and every hit belongs to a complete rail" {
             m.rail = 36+(k.to_i32()%8)*4
             m.edge = (k.to_i32()%4)*80
             m.icons = (k.to_i32()%5)*7
-            m.place = (k.to_i32()%4)*3
             views[0] = m
             inspect_frame(mut out, views)
         }
@@ -106,41 +105,9 @@ test "available width boundaries, unusual DPI and negative offsets" (seed: u64, 
     m.icons = t.pick(40).to_i32()
     m.expanded = t.pick(2).to_i32()
     m.focused = t.pick(3).to_i32()-1
-    m.place = t.pick(14).to_i32()
     let out = Vec.filled<Element>(64, blank())
     let views = Vec.filled<View>(1, m)
     inspect_frame(mut out, views)
-}
-
-test "the rail moves to a pinned app in front and keeps every pin in order" {
-    let out = Vec.filled<Element>(64, blank())
-    let views = Vec.filled<View>(1, model(1920))
-    for p in 1..9 {
-        let place = p.to_i32()
-        let m = model(3840)
-        m.pins = 8
-        m.apps = 3
-        m.place = place
-        views[0] = m
-        let n = frame(mut out, views).to_u64()
-        inspect_frame(mut out, views)
-        assert !has(out[0..n], PIN+place-1) && !has(out[0..n], PINS)
-        let expected = PIN
-        for e in out[0..n] {
-            if e.id < PIN || e.id >= APP { continue }
-            if expected == PIN+place-1 { expected += 1 }
-            assert e.id == expected && (e.x > 1920) == (e.id-PIN >= place)
-            expected += 1
-        }
-        assert expected >= PIN+7
-    }
-    // Too narrow to keep the pins around it, so they all stay on the left.
-    let m = model(512)
-    m.pins = 8
-    m.place = 8
-    views[0] = m
-    let n = frame(mut out, views).to_u64()
-    for e in out[0..n] { assert e.id < PIN || e.id >= APP || e.x < 256 }
 }
 
 test "bad inputs and hidden shells cannot publish targets" {

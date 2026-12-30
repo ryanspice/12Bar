@@ -234,6 +234,13 @@ Model::Change Model::applyWindows(vector<Target> apps,HWND foreground) {
     Target chosen;
     auto it=std::find_if(apps.begin(),apps.end(),[&](const Target& t){return t.hwnd==foreground && !t.minimized;});
     if (it!=apps.end()) { chosen=*it; apps.erase(it); }
+    // Windows lists them front to back, which is their order until 12Bar has
+    // seen them used. Minimizing one or losing focus does not move it.
+    if (chosen.hwnd) { std::erase(recent,chosen.hwnd); recent.insert(recent.begin(),chosen.hwnd); }
+    std::erase_if(recent,[&](HWND w){return w!=chosen.hwnd && std::none_of(apps.begin(),apps.end(),[&](const Target& t){return t.hwnd==w;});});
+    for (const auto& t:apps) if (std::find(recent.begin(),recent.end(),t.hwnd)==recent.end()) recent.push_back(t.hwnd);
+    auto rank=[&](const Target& t){return std::find(recent.begin(),recent.end(),t.hwnd);};
+    std::stable_sort(apps.begin(),apps.end(),[&](const Target& a,const Target& b){return rank(a)<rank(b);});
     if (sameWindow(chosen,active) && running.size()==apps.size() &&
         std::equal(apps.begin(),apps.end(),running.begin(),sameWindow)) return Same;
     const bool titles=sameWindow(chosen,active) && running.size()==apps.size() &&
@@ -242,6 +249,7 @@ Model::Change Model::applyWindows(vector<Target> apps,HWND foreground) {
         });
     active=std::move(chosen);
     running=std::move(apps);
+    arrangePins();
     if (titles) return Titles;
     preview=-1;
     return Windows;
@@ -269,6 +277,17 @@ void Model::rebuildPins() {
         bool removed=std::any_of(prefs.removed.begin(),prefs.removed.end(),[&](const wstring& name){return lower(name)==lower(t.path);});
         if (!removed && pins.size()<256 && !isPinned(t)) pins.push_back(t);
     }
+    arrangePins();
+}
+
+// A pinned app that is open leaves the pins. It is in front, or among the open
+// apps, and its pin returns when its last window closes.
+void Model::arrangePins() {
+    opened.clear();
+    if (!prefs[K_FOLLOW] || !prefs[K_SHOW_APPS]) return;
+    for (size_t i=0;i<pins.size();++i)
+        if ((!active.title.empty() && sameApp(pins[i],active)) ||
+            std::any_of(running.begin(),running.end(),[&](const Target& t){return sameApp(pins[i],t);})) opened.push_back(static_cast<int>(i));
 }
 
 void Model::togglePin(const Target& t) {
@@ -294,21 +313,21 @@ wstring Model::stationName() const {
 }
 
 View Model::view(int w,int h,int titleWidth) const {
-    int place=0;
-    if (prefs[K_FOLLOW] && prefs[K_SHOW_PINS] && !active.title.empty())
-        place=static_cast<int>(std::find_if(pins.begin(),pins.end(),[&](const Target& p){return sameApp(p,active);})-pins.begin())+1;
-    if (place>static_cast<int>(pins.size())) place=0;
     return {w,h,prefs[K_OFFSET_X],static_cast<int>(std::count_if(tray.begin(),tray.end(),[](const TrayIcon& t){return t.shown;})),
-        prefs[K_SHOW_PINS]?static_cast<int>(pins.size()):0,
+        prefs[K_SHOW_PINS]?static_cast<int>(pins.size()-opened.size()):0,
         prefs[K_SHOW_APPS]?static_cast<int>(running.size()):0,
         !active.title.empty()?1:prefs[K_IDLE_SEARCH]?-1:0,titleWidth,
         prefs[K_SHOW_MEDIA]?1+prefs[K_MEDIA_TITLE]:0,prefs[K_LEFT],flow.hidden,
-        flow.panel==K_SEARCH?1:0,prefs[K_CLOCK_MODE],preview+1,prefs[K_HEIGHT],prefs[K_EDGE],place};
+        flow.panel==K_SEARCH?1:0,prefs[K_CLOCK_MODE],preview+1,prefs[K_HEIGHT],prefs[K_EDGE]};
 }
 
 const Target* Model::target(int id) const {
     if ((id==K_TITLE || id==K_ANCHOR) && !active.title.empty()) return &active;
-    if (id>=K_PIN && id<K_APP && static_cast<size_t>(id-K_PIN)<pins.size()) return &pins[id-K_PIN];
+    if (id>=K_PIN && id<K_APP) {
+        int i=id-K_PIN;
+        for (int gone:opened) if (gone<=i) ++i;
+        return static_cast<size_t>(i)<pins.size()?&pins[i]:nullptr;
+    }
     if (id>=K_APP && id<K_RESULT && static_cast<size_t>(id-K_APP)<running.size()) return &running[id-K_APP];
     if (id>=K_RESULT && id<K_OPTION && static_cast<size_t>(id-K_RESULT)<results.size()) return &results[id-K_RESULT];
     return nullptr;

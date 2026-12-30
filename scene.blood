@@ -51,14 +51,12 @@ priv fn slot_count(total: i32, cap: i32, max_icons: i32) -> i32 {
     std.num.min(total, std.num.clamp(cap / 36, 0, max_icons))
 }
 
-// Total counts from the first shortcut of this run, which is not always the
-// first one there is.
-priv fn shortcuts(mut out: [Element], mut n: u64, x: i32, count: i32, total: i32, base: i32, first: i32, h: i32) {
+priv fn shortcuts(mut out: [Element], mut n: u64, x: i32, count: i32, total: i32, base: i32, h: i32) {
     for j in 0..count.to_u64() {
         let i = j.to_i32()
         let more = i+1 == count && total > count
-        let id = if more { if base == PIN { PINS } else { WINDOWS } } else { base+first+i }
-        bar_item(mut out, mut n, id, x+i*36, 36, h, if more { total-i } else { first+i })
+        let id = if more { if base == PIN { PINS } else { WINDOWS } } else { base+i }
+        bar_item(mut out, mut n, id, x+i*36, 36, h, if more { total-i } else { i })
     }
 }
 
@@ -67,8 +65,7 @@ priv fn shortcuts(mut out: [Element], mut n: u64, x: i32, count: i32, total: i32
 priv fn center_reach(v: View, h: i32) -> i32 {
     if v.expanded != 0 { return 300 }
     if v.focused < 0 { return 150+36*std.num.min(v.apps, 12) }
-    let after: i32 = if v.focused > 0 && v.place > 0 { std.num.clamp(v.pins-v.place, 0, 11) } else { 0 }
-    h/2+6 + 36*after + (if v.focused == 0 { 0 } else { std.num.clamp(v.title, 92, 420) }) + 36*std.num.min(v.apps, 12)
+    h/2+6 + (if v.focused == 0 { 0 } else { std.num.clamp(v.title, 92, 420) }) + 36*std.num.min(v.apps, 12)
 }
 
 // While searching, the whole center rail is the search field.
@@ -91,46 +88,10 @@ priv fn idle_rail(mut out: [Element], mut n: u64, v: View, c: i32, lo: i32, hi: 
     let end = c+150+36*apps+(if apps > 0 { 2 } else { 0 })
     bar_item(mut out, mut n, BACK, x, end-x, h, ANCHOR)
     if pins+apps > 0 { add(mut out, mut n, box_at(MID, c-149, 10, 298, h-2, 0)) }
-    shortcuts(mut out, mut n, x, pins, v.pins, PIN, 0, h)
+    shortcuts(mut out, mut n, x, pins, v.pins, PIN, h)
     bar_item(mut out, mut n, SEARCH, c-150, 258, h, 0)
     bar_item(mut out, mut n, ANCHOR, c+108, 42, h, v.focused)
-    shortcuts(mut out, mut n, c+152, apps, v.apps, APP, 0, h)
-    end
-}
-
-// The app in front keeps its own place among the pins, and the rail moves
-// sideways to bring that place to the anchor. Pins before it are on its left,
-// the others follow its title and the open apps come last. Returns 0 when that
-// leaves a pin out of reach, and the usual rail is used instead.
-priv fn following_rail(mut out: [Element], mut n: u64, v: View, c: i32, lo: i32, hi: i32, h: i32) -> i32 {
-    let before = v.place-1
-    let after = v.pins-v.place
-    let r = h/2-1
-    let gap = r+7
-    let lspace = c-lo-gap
-    let rspace = hi-c-gap
-    if before > 10 || lspace < 36*before+44 { return 0 }
-    let wanted = std.num.clamp(v.title, 92, 420)
-    let reserve = std.num.clamp(wanted, 86, std.num.max(86, rspace/2))
-    let pin_slots = slot_count(after, rspace-reserve, 11-before)
-    if after > 0 && pin_slots == 0 { return 0 }
-    let app_slots = slot_count(v.apps, rspace-reserve-36*pin_slots, 12)
-    let max_title = rspace-36*(pin_slots+app_slots)
-    if max_title < 52 { return 0 }
-    let title_w = std.num.min(wanted, max_title)
-    let x = c-gap-36*before-42
-    let pins = c+r+2+title_w
-    let apps = pins+36*pin_slots
-    let end = c+gap+title_w+36*(pin_slots+app_slots)
-    bar_item(mut out, mut n, BACK, x, end-x, h, ANCHOR)
-    if app_slots > 0 { add(mut out, mut n, box_at(MID, apps, 10, end-apps-2, h-2, 0)) }
-    add(mut out, mut n, box_at(PLATE, c-r+1, 11, 2*r-2+title_w, h-4, v.preview))
-    bar_item(mut out, mut n, SEARCH, x, 42, h, 0)
-    shortcuts(mut out, mut n, x+42, before, before, PIN, 0, h)
-    bar_item(mut out, mut n, TITLE, c+r, title_w, h, v.preview)
-    shortcuts(mut out, mut n, pins, pin_slots, after, PIN, v.place, h)
-    shortcuts(mut out, mut n, apps, app_slots, v.apps, APP, 0, h)
-    add(mut out, mut n, box_at(ANCHOR, c-r, 10, 2*r, h-2, 1+v.place))
+    shortcuts(mut out, mut n, c+152, apps, v.apps, APP, h)
     end
 }
 
@@ -139,10 +100,6 @@ priv fn following_rail(mut out: [Element], mut n: u64, v: View, c: i32, lo: i32,
 priv fn center(mut out: [Element], mut n: u64, v: View, c: i32, lo: i32, hi: i32, h: i32) -> i32 {
     if v.expanded != 0 { return search_rail(mut out, mut n, c, lo, hi, h) }
     if v.focused < 0 && c-lo >= 150 && hi-c >= 150 { return idle_rail(mut out, mut n, v, c, lo, hi, h) }
-    if v.focused > 0 && v.place > 0 && v.place <= v.pins {
-        let end = following_rail(mut out, mut n, v, c, lo, hi, h)
-        if end > 0 { return end }
-    }
     let r = h/2-1
     let gap = r+7
     let lspace = c-lo-gap
@@ -161,9 +118,9 @@ priv fn center(mut out: [Element], mut n: u64, v: View, c: i32, lo: i32, hi: i32
     add(mut out, mut n, box_at(MID, c-r, 10, end-c+r-2, h-2, 0))
     add(mut out, mut n, box_at(PLATE, c-r+1, 11, 2*r-2+title_w, h-4, v.preview))
     bar_item(mut out, mut n, SEARCH, x, search_w, h, 0)
-    shortcuts(mut out, mut n, x+search_w, pin_slots, v.pins, PIN, 0, h)
+    shortcuts(mut out, mut n, x+search_w, pin_slots, v.pins, PIN, h)
     if title_w > 0 { bar_item(mut out, mut n, TITLE, c+r, title_w, h, v.preview) }
-    shortcuts(mut out, mut n, c+r+2+title_w, app_slots, v.apps, APP, 0, h)
+    shortcuts(mut out, mut n, c+r+2+title_w, app_slots, v.apps, APP, h)
     // The active icon is always painted last, at the anchor, above all rails.
     add(mut out, mut n, box_at(ANCHOR, c-r, 10, 2*r, h-2, v.focused))
     end
@@ -182,7 +139,7 @@ pub fn frame(mut out: [Element], views: [View]) -> u32 {
 pub fn compose(mut out: [Element], views: [View]) -> u32 {
     if views.len() != 1 || out.len() < 64 { return 0 }
     let v = views[0]
-    if v.hidden != 0 || v.width < 240 || v.width > 32768 || v.pins < 0 || v.pins > 999 || v.apps < 0 || v.apps > 999 || v.place < 0 { return 0 }
+    if v.hidden != 0 || v.width < 240 || v.width > 32768 || v.pins < 0 || v.pins > 999 || v.apps < 0 || v.apps > 999 { return 0 }
     let n: u64 = 0
     let h = std.num.clamp(v.rail, 36, 64)/2*2
     let c = anchor_x(v.width, v.offset_x)

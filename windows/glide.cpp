@@ -8,6 +8,12 @@ static D2D1_RECT_F area(const Tile& e) {
     return {static_cast<float>(e.x),static_cast<float>(e.y),static_cast<float>(e.x+e.w),static_cast<float>(e.y+e.h)};
 }
 
+void Scene::layout(const Model& m,int w,int h,int titleWidth) {
+    layout(m.view(w,h,titleWidth));
+    for (size_t i=0;i<count;++i) if (tiles[i].id>=K_PIN) if (const auto* t=m.target(tiles[i].id))
+        who[i]=t->hwnd?L"window "+std::to_wstring(reinterpret_cast<uintptr_t>(t->hwnd)):t->key();
+}
+
 D2D1_RECT_F Scene::glide(const Scene& before) {
     D2D1_RECT_F box{1e6f,0,-1e6f,0};
     // With no app in front, search sits in the middle and the center button to
@@ -16,40 +22,19 @@ D2D1_RECT_F Scene::glide(const Scene& before) {
     const auto* is=find(K_ANCHOR);
     const bool swapped=was && is && (was->arg<0)!=(is->arg<0);
     auto placeOf=[&](size_t j) { return before.moving?before.shown[j]:area(before.tiles[j]); };
-    // An app in front that keeps its place among the pins has that place in the
-    // button's arg. The rail then slides as one row: the button starts where
-    // the app's pin was, and the pin of the previous app where the button was.
-    auto placed=[](const Tile* t){ return t && t->arg>1?t->arg-1:0; };
-    const int left=placed(was), next=placed(is);
-    auto usable=[&](const Tile* t){ return t && !(before.moving && before.waiting[static_cast<size_t>(t-before.tiles.data())]); };
-    auto spot=[&](const Tile* t){ return placeOf(static_cast<size_t>(t-before.tiles.data())); };
-    const auto* source=next?before.find(K_PIN+next-1):nullptr;
-    const bool slides=was && is && !swapped && left!=next && usable(was) && (!next || usable(source));
-    D2D1_RECT_F start{};
-    if (slides && next) start=spot(source);
-    else if (slides) {
-        // An app without a pin comes in between the pins and the open apps.
-        start=spot(was);
-        for (size_t j=0;j<before.count;++j) if (const int id=before.tiles[j].id; id==K_TITLE || id==K_PINS || (id>=K_PIN && id<K_APP))
-            start.right=std::max(start.right,placeOf(j).right);
-        start.left=start.right;
-    }
     for (size_t i=0;i<count;++i) {
         const auto& e=tiles[i];
         const auto end=area(e);
         from[i]=end; fresh[i]=e.id>0;
-        if (slides && (e.id==K_ANCHOR || e.id==K_PLATE || e.id==K_TITLE)) {
-            from[i]={e.id==K_TITLE?start.right:start.left,end.top,start.right,end.bottom};
-            fresh[i]=false;
-            continue;
-        }
-        if (slides && left && e.id==K_PIN+left-1) { from[i]=spot(was); from[i].top=end.top; from[i].bottom=end.bottom; fresh[i]=false; continue; }
         for (size_t j=0;j<before.count;++j) {
             const auto& old=before.tiles[j];
             // The plate behind the title grows out of the one behind search.
             const bool plate=swapped && e.id==K_PLATE && old.id==K_MID;
             // Rails share one id and are told apart by what they hold.
-            if (!plate && (old.id!=e.id || ((e.id==K_BACK || e.id==K_DIVIDER) && old.arg!=e.arg))) continue;
+            // An app or pin is followed by what it is, not by its position.
+            const bool named=!who[i].empty() || !before.who[j].empty();
+            if (named && who[i]!=before.who[j]) continue;
+            if (!named && !plate && (old.id!=e.id || ((e.id==K_BACK || e.id==K_DIVIDER) && old.arg!=e.arg))) continue;
             if (e.id==K_DIVIDER && std::abs(old.x-e.x)>200) continue;
             if (swapped && (e.id==K_SEARCH || e.id==K_ANCHOR)) break;
             if (before.moving && before.waiting[j]) break;

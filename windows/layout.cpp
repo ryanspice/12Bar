@@ -240,12 +240,12 @@ void DesktopBar::recompute(bool nextFrame) {
     if (!ready) return;
     auto v=model.view(dip(area.right-area.left,scale),dip(area.bottom-area.top,scale),measureTitle(model));
     const Scene before=bar.scene;
-    bar.scene.layout(v);
+    bar.scene.layout(model,v.width,v.height,v.title);
     if (const bool slot=bar.scene.find(K_DISPLAY)!=nullptr; slot!=model.displaySlot) {
         model.displaySlot=slot;
         model.arrangeTray();
         v=model.view(v.width,v.height,measureTitle(model));
-        bar.scene.layout(v);
+        bar.scene.layout(model,v.width,v.height,v.title);
     }
     placeIcons();
     if (model.flow.hidden || fullscreen || !bar.scene.count) { show(false); return; }
