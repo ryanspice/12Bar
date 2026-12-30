@@ -4,6 +4,7 @@
 #include "pace.hpp"
 #include "tray.hpp"
 #include "ask.hpp"
+#include "surface.hpp"
 
 static Model example(bool dark) {
     Model m;
@@ -247,6 +248,70 @@ int verify() {
         stored.read(path);
         check(stored.values==m.prefs.values && stored.favorites==m.prefs.favorites && stored.removed==m.prefs.removed && stored.stations==m.prefs.stations && stored.station==1,"settings round trip");
         check(!blood_last_trap_code(),"no Blood trap");
+    }
+    {
+        // Clicking around rearranges the rail. In no frame of any change, or of
+        // one that interrupts another, may two icons lie on top of each other.
+        auto m=example(true);
+        const auto windows=m.running;
+        const auto front=m.active;
+        vector<Scene> states;
+        vector<Model> models;
+        auto add=[&](int width,int title) { Scene s; s.layout(m.view(width,1080,title)); states.push_back(s); models.push_back(m); };
+        for (int width:{800,1366,3840}) for (size_t apps:{0,1,2,5}) for (int kind=0;kind<5;++kind) {
+            m.running.assign(windows.begin(),windows.begin()+static_cast<ptrdiff_t>(apps));
+            m.active=kind<2?front:Target{};
+            m.prefs.set(K_IDLE_SEARCH,kind==3?0:1);
+            m.flow.panel=kind==4?K_SEARCH:0;
+            add(width,kind==0?120:kind==1?380:0);
+        }
+        auto stacked=[](const Scene& s) {
+            auto icon=[&](size_t i){ const int id=s.tiles[i].id; return id>0 && id!=K_EDIT && id!=K_DISMISS && !s.waiting[i]; };
+            for (size_t i=0;i<s.count;++i) for (size_t j=i+1;j<s.count;++j) if (icon(i) && icon(j) &&
+                std::min(s.shown[i].right,s.shown[j].right)-std::max(s.shown[i].left,s.shown[j].left)>7) return true;
+            return false;
+        };
+        auto ease=[](float t){ return 1-(1-t)*(1-t)*(1-t); };
+        int changes=0;
+        for (size_t a=0;a<states.size();++a) for (size_t b=0;b<states.size();++b) {
+            if (a/20!=b/20) continue;  // only within one width
+            Scene now=states[b];
+            now.glide(states[a]);
+            if (!now.moving) continue;
+            ++changes;
+            for (int step=0;step<=16;++step) {
+                now.mix(ease(static_cast<float>(step)/16.f));
+                check(!stacked(now),"icons stay apart while the rail changes");
+                if (step%5!=2) continue;
+                Scene turned=states[(b+7)%20+b/20*20];
+                turned.glide(now);
+                for (int more=0;turned.moving && more<=8;++more) {
+                    turned.mix(ease(static_cast<float>(more)/8.f));
+                    check(!stacked(turned),"icons stay apart when a change interrupts another");
+                }
+            }
+            check(std::none_of(now.waiting.begin(),now.waiting.begin()+static_cast<ptrdiff_t>(now.count),[](bool w){return w;}),"every icon has arrived");
+        }
+        check(changes>200,"rail changes covered");
+        // Proof images: an app comes to the front, and the desktop does.
+        for (const auto [name,a,b]:{std::tuple{L"dark-glide-focus.png",size_t{42+10},size_t{40+10}},std::tuple{L"dark-glide-rest.png",size_t{40+10},size_t{42+10+5}}}) {
+            Scene now=states[b];
+            now.glide(states[a]);
+            Surface strip;
+            strip.begin(1100,8*62,1.);
+            Canvas c(strip,models[b]);
+            c.shown=&now;
+            c.gradient(rect(0,0,1100,8*62),0,color(0x18235c),color(0x32539d),true);
+            for (int step=0;step<8;++step) {
+                now.mix(ease(static_cast<float>(step)/7.f));
+                strip.rt->SetTransform(D2D1::Matrix3x2F::Translation(550.f-1920.f,static_cast<float>(step)*62.f));
+                for (size_t i=0;i<now.count;++i) if (!now.waiting[i]) c.rail(now.tiles[i]);
+            }
+            strip.rt->SetTransform(D2D1::Matrix3x2F::Identity());
+            strip.finish();
+            strip.save(name);
+        }
+        report<<"PASS "<<changes<<" rail changes without stacked icons"<<std::endl;
     }
     {
         auto m=example(true);

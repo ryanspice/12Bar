@@ -125,12 +125,7 @@ void DesktopBar::frame() {
     auto ease=[now](double from,double ms) { const auto left=1.f-std::clamp(static_cast<float>((now-from)/ms),0.f,1.f); return 1.f-left*left*left; };
     if (growAt) {
         const float t=ease(growAt,260);
-        auto mix=[t](float a,float b){ return a+(b-a)*t; };
-        for (size_t i=0;i<bar.scene.count;++i) {
-            const auto& e=bar.scene.tiles[i]; const auto& a=growFrom[i];
-            bar.scene.shown[i]={mix(a.left,static_cast<float>(e.x)),mix(a.top,static_cast<float>(e.y)),
-                mix(a.right,static_cast<float>(e.x+e.w)),mix(a.bottom,static_cast<float>(e.y+e.h))};
-        }
+        bar.scene.mix(t);
         UnionRect(&stale,&stale,&growArea);
         if (t>=1.f) { growAt=0; bar.scene.moving=false; }
     }

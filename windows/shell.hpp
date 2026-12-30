@@ -91,7 +91,6 @@ struct DesktopBar {
     void micaFor(const NativeWindow& window);
     int barHeight() const { return px(model.prefs[K_HEIGHT]+18,scale); }
     bool animated() const { return !model.reduced && (!smoke || bench); }
-    std::array<D2D1_RECT_F,64> growFrom{};
     RECT growArea{}, screen{}, micaScreen{};
     double growAt{}, fadeAt{}, slideAt{};
     float slideFrom{1.f};

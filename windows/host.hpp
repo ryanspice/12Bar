@@ -53,8 +53,14 @@ struct Scene {
     size_t count{};
     // While the rail grows or shrinks, tiles are painted here instead. Clicks
     // always use the final layout.
-    std::array<D2D1_RECT_F,64> shown{};
+    std::array<D2D1_RECT_F,64> shown{}, from{};
+    std::array<bool,64> fresh{};    // has no earlier place to glide from
+    std::array<bool,64> waiting{};  // not painted until its place is free
     bool moving{};
+    // Starts a movement out of an earlier layout and returns the span it covers,
+    // or an empty one when nothing moves. mix places every tile, from 0 to 1.
+    D2D1_RECT_F glide(const Scene& before);
+    void mix(float t);
     int hit(int x, int y) const { return tb_hit(tiles.data(), count, x, y); }
     int next(int id, int dir) const { return tb_next(tiles.data(), count, id, dir); }
     const Tile* find(int id) const {

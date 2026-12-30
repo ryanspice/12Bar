@@ -465,7 +465,7 @@ void paint(Surface& target,const Scene& scene,const Model& m,int kind) {
     Canvas c(target,m);
     c.shown=kind?nullptr:&scene;
     if (kind) c.panel(scene,kind);
-    else for (size_t i=0;i<scene.count;++i) if (target.touches(scene.tiles[i])) c.rail(scene.tiles[i]);
+    else for (size_t i=0;i<scene.count;++i) if (!(scene.moving && scene.waiting[i]) && target.touches(scene.tiles[i])) c.rail(scene.tiles[i]);
     target.finish();
 }
 

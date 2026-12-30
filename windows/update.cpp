@@ -194,7 +194,7 @@ void startUpdates(HWND window,bool on) {
             if (!manual && !allowed) continue;
             auto result=check(staged,stop);
             if (stop.stop_requested()) break;
-            if (result.state==UpdateNews::Failed) pause=std::chrono::minutes(30);
+            if (result.state==UpdateNews::Failed) pause=std::chrono::minutes(10);
             result.asked=manual;
             std::lock_guard lock(guard);
             news=std::move(result);

@@ -268,31 +268,8 @@ void DesktopBar::startGrowth(const Scene& before,bool instant) {
     auto& now=bar.scene;
     now.moving=false; growAt=0;
     if (instant || !before.count || !animated()) return;
-    D2D1_RECT_F box{1e6f,0,-1e6f,0};
-    for (size_t i=0;i<now.count;++i) {
-        const auto& e=now.tiles[i];
-        const D2D1_RECT_F end{static_cast<float>(e.x),static_cast<float>(e.y),static_cast<float>(e.x+e.w),static_cast<float>(e.y+e.h)};
-        growFrom[i]=end;
-        for (size_t j=0;j<before.count;++j) {
-            const auto& old=before.tiles[j];
-            // Rails share one id and are told apart by what they hold.
-            if (old.id!=e.id || ((e.id==K_BACK || e.id==K_DIVIDER) && old.arg!=e.arg)) continue;
-            if (e.id==K_DIVIDER && std::abs(old.x-e.x)>200) continue;
-            growFrom[i]=before.moving?before.shown[j]:D2D1_RECT_F{static_cast<float>(old.x),static_cast<float>(old.y),
-                static_cast<float>(old.x+old.w),static_cast<float>(old.y+old.h)};
-            break;
-        }
-        // The search field unfolds from its icon.
-        if (e.id==K_EDIT || e.id==K_DISMISS) if (!before.find(e.id)) if (const auto* old=before.find(K_SEARCH))
-            growFrom[i]={static_cast<float>(old->x),end.top,static_cast<float>(old->x+old->w),end.bottom};
-        const auto& from=growFrom[i];
-        if (std::abs(from.left-end.left)+std::abs(from.right-end.right)+std::abs(from.bottom-end.bottom)<.5f) continue;
-        box.left=std::min({box.left,from.left,end.left});
-        box.right=std::max({box.right,from.right,end.right});
-    }
-    if (box.right<box.left) return;
-    now.shown=growFrom;
-    now.moving=true;
+    const auto box=now.glide(before);
+    if (!now.moving) return;
     growArea={px(box.left-3,scale),0,px(box.right+3,scale),barHeight()};
     growAt=clockMs();
     pacer.run();
