@@ -1,0 +1,192 @@
+namespace twelve
+
+// A frame uses logical pixels throughout. The only device conversion happens
+// when the host paints and when it maps a pointer back to this very frame.
+priv fn bar_item(mut buf: [Element], mut n: u64, id: i32, x: i32, w: i32, h: i32, arg: i32) {
+    add(mut buf, mut n, box_at(id, x, 9, w, h, arg))
+}
+
+priv fn left_group(mut buf: [Element], mut n: u64, edge: i32, room: i32, h: i32) -> i32 {
+    let size: i32 = if room >= 406 { 188 } else if room >= 245 { 88 } else if room >= 166 { 44 } else { 0 }
+    if size == 0 { return edge }
+    bar_item(mut buf, mut n, BACK, edge, size, h, START)
+    bar_item(mut buf, mut n, START, edge, 44, h, 0)
+    if size >= 88 { bar_item(mut buf, mut n, TASKVIEW, edge+44, 44, h, 0) }
+    if size > 88 {
+        add(mut buf, mut n, box_at(DIVIDER, edge+88, h/2-1, 1, 20, 0))
+        bar_item(mut buf, mut n, WIDGETS, edge+89, size-89, h, 0)
+    }
+    edge + size + 14
+}
+
+// Collapse by dropping labels and then individual shortcuts. The avatar
+// remains reachable even in the smallest work area. The full control set is
+// available in its menu, including the Quick Settings panel. App tray icons sit
+// beside the dropdown arrow and never take the room the center rail needs.
+priv fn tray_group(mut buf: [Element], mut n: u64, edge: i32, room: i32, clock: i32, icons: i32, h: i32) -> i32 {
+    let count: i32 = if room >= 510 { 4 } else if room >= 378 { 3 } else if room >= 270 { 2 } else if room >= 165 { 1 } else { 0 }
+    let date: i32 = if clock == 0 { 0 } else if room >= 570 { 137 } else if room >= 375 { 72 } else { 0 }
+    // The arrow fills the rounded end, as Start and the avatar do theirs.
+    let cap: i32 = if count == 0 { 0 } else { 8 }
+    let fixed = 44 + date + 36*count + cap
+    let slots: i32 = if count == 0 { 0 } else { std.num.clamp((room*3/5-fixed)/32, 0, std.num.clamp(icons, 0, 12)) }
+    let span = fixed + 32*slots
+    let x = edge - span
+    let base = x + cap + 32*slots
+    bar_item(mut buf, mut n, BACK, x, span, h, TRAY)
+    if count >= 1 { bar_item(mut buf, mut n, TRAY, x, 44, h, 0) }
+    for j in 0..slots.to_u64() { bar_item(mut buf, mut n, ICON+j.to_i32(), x+44+32*j.to_i32(), 32, h, 0) }
+    if count >= 2 { bar_item(mut buf, mut n, SOUND, base+(count-1)*36, 36, h, 0) }
+    if count >= 3 { bar_item(mut buf, mut n, NETWORK, base+(count-2)*36, 36, h, 0) }
+    if count >= 4 { bar_item(mut buf, mut n, DISPLAY, base+36, 36, h, 0) }
+    if date > 0 {
+        add(mut buf, mut n, box_at(DIVIDER, edge-44-date, h/2-1, 1, 20, 0))
+        bar_item(mut buf, mut n, CLOCK, edge-44-date+1, date-1, h, 0)
+    }
+    bar_item(mut buf, mut n, PROFILE, edge-44, 44, h, 0)
+    x
+}
+
+priv fn slot_count(total: i32, cap: i32, max_icons: i32) -> i32 {
+    std.num.min(total, std.num.clamp(cap / 36, 0, max_icons))
+}
+
+priv fn shortcuts(mut out: [Element], mut n: u64, x: i32, count: i32, total: i32, base: i32, h: i32) {
+    for j in 0..count.to_u64() {
+        let i = j.to_i32()
+        let more = i+1 == count && total > count
+        let id = if more { if base == PIN { PINS } else { WINDOWS } } else { base+i }
+        bar_item(mut out, mut n, id, x+i*36, 36, h, if more { total-i } else { i })
+    }
+}
+
+// How far right of the anchor the center rail would like to go. The media
+// title gives up spare width before the window title is cut short.
+priv fn center_reach(v: View, h: i32) -> i32 {
+    if v.expanded != 0 { return 300 }
+    if v.focused < 0 { return 150+36*std.num.min(v.apps, 12) }
+    h/2+6 + (if v.focused == 0 { 0 } else { std.num.clamp(v.title, 92, 420) }) + 36*std.num.min(v.apps, 12)
+}
+
+// While searching, the whole center rail is the search field.
+priv fn search_rail(mut out: [Element], mut n: u64, c: i32, lo: i32, hi: i32, h: i32) -> i32 {
+    let x = std.num.max(lo, c-300)
+    let end = std.num.min(hi, c+300)
+    bar_item(mut out, mut n, BACK, x, end-x, h, ANCHOR)
+    bar_item(mut out, mut n, SEARCH, x, 42, h, 1)
+    bar_item(mut out, mut n, EDIT, x+42, end-x-82, h, 0)
+    bar_item(mut out, mut n, DISMISS, end-40, 40, h, 0)
+    end
+}
+
+// With no app focused (-1), a full search bar rests in the middle. The launcher
+// button on its right matches the search icon on its left.
+priv fn idle_rail(mut out: [Element], mut n: u64, v: View, c: i32, lo: i32, hi: i32, h: i32) -> i32 {
+    let pins = slot_count(v.pins, c-150-lo-2, 12)
+    let apps = slot_count(v.apps, hi-c-150-2, 12)
+    let x = c-150-36*pins-(if pins > 0 { 2 } else { 0 })
+    let end = c+150+36*apps+(if apps > 0 { 2 } else { 0 })
+    bar_item(mut out, mut n, BACK, x, end-x, h, ANCHOR)
+    if pins+apps > 0 { add(mut out, mut n, box_at(MID, c-149, 10, 298, h-2, 0)) }
+    shortcuts(mut out, mut n, x, pins, v.pins, PIN, h)
+    bar_item(mut out, mut n, SEARCH, c-150, 258, h, 0)
+    bar_item(mut out, mut n, ANCHOR, c+108, 42, h, v.focused)
+    shortcuts(mut out, mut n, c+152, apps, v.apps, APP, h)
+    end
+}
+
+// The active icon stays put. Pins push the rail out to the left, and the title
+// and open apps push it out to the right, each until its side runs out of room.
+priv fn center(mut out: [Element], mut n: u64, v: View, c: i32, lo: i32, hi: i32, h: i32) -> i32 {
+    if v.expanded != 0 { return search_rail(mut out, mut n, c, lo, hi, h) }
+    if v.focused < 0 && c-lo >= 150 && hi-c >= 150 { return idle_rail(mut out, mut n, v, c, lo, hi, h) }
+    let r = h/2-1
+    let gap = r+7
+    let lspace = c-lo-gap
+    let pin_slots = slot_count(v.pins, lspace - 44, 12)
+    let search_w = std.num.clamp(lspace - 36*pin_slots, 38, 42)
+    let x = c-gap-36*pin_slots-search_w
+    let rspace = hi-c-gap
+    let focus = v.focused > 0
+    let wanted = std.num.clamp(v.title, 92, 420)
+    let reserve = if focus { std.num.clamp(wanted, 86, std.num.max(86, rspace/2)) } else { 0 }
+    let app_slots = slot_count(v.apps, rspace - reserve, 12)
+    let max_title = std.num.max(0, rspace-36*app_slots)
+    let title_w = if focus && max_title >= 52 { std.num.min(wanted, max_title) } else { 0 }
+    let end = c+gap+title_w+36*app_slots
+    bar_item(mut out, mut n, BACK, x, end-x, h, ANCHOR)
+    add(mut out, mut n, box_at(MID, c-r, 10, end-c+r-2, h-2, 0))
+    add(mut out, mut n, box_at(PLATE, c-r+1, 11, 2*r-2+title_w, h-4, v.preview))
+    bar_item(mut out, mut n, SEARCH, x, search_w, h, 0)
+    shortcuts(mut out, mut n, x+search_w, pin_slots, v.pins, PIN, h)
+    if title_w > 0 { bar_item(mut out, mut n, TITLE, c+r, title_w, h, v.preview) }
+    shortcuts(mut out, mut n, c+r+2+title_w, app_slots, v.apps, APP, h)
+    // The active icon is always painted last, at the anchor, above all rails.
+    add(mut out, mut n, box_at(ANCHOR, c-r, 10, 2*r, h-2, v.focused))
+    end
+}
+
+pub fn anchor_x(width: i32, offset: i32) -> i32 {
+    let limit = std.num.clamp((width-240)/5, 0, 320)
+    width/2 + std.num.clamp(offset, -limit, limit)
+}
+
+@export("tb_frame")
+pub fn frame(mut out: [Element], views: [View]) -> u32 {
+    compose(mut out, views)
+}
+
+pub fn compose(mut out: [Element], views: [View]) -> u32 {
+    if views.len() != 1 || out.len() < 64 { return 0 }
+    let v = views[0]
+    if v.hidden != 0 || v.width < 240 || v.width > 32768 || v.pins < 0 || v.pins > 999 || v.apps < 0 || v.apps > 999 { return 0 }
+    let n: u64 = 0
+    let h = std.num.clamp(v.rail, 36, 64)/2*2
+    let c = anchor_x(v.width, v.offset_x)
+    let edge: i32 = std.num.clamp(v.edge, 0, std.num.max(6, (v.width-480)/8))
+    let lo = if v.left == 0 { edge } else { left_group(mut out, mut n, edge, c-edge, h) }
+    let tray = tray_group(mut out, mut n, v.width-edge, v.width-edge-c, v.show_clock, v.icons, h)
+    let room = tray - c
+    let mini = std.num.max(46, h+2)
+    let music: i32 = if v.media == 0 || room < 218 { 0 } else if v.media == 1 || room < 430 { mini }
+        else { std.num.clamp(room-24-center_reach(v, h), 150, std.num.clamp(room/3, 150, 238)) }
+    let stop = tray - (if music == 0 { 12 } else { music+24 })
+    let end = center(mut out, mut n, v, c, lo, stop, h)
+    if music > 0 {
+        let start = end + (tray-end-music)/2
+        bar_item(mut out, mut n, BACK, start, music, h, MEDIA)
+        bar_item(mut out, mut n, PLAY, start, mini, h, 0)
+        if music > mini { bar_item(mut out, mut n, MEDIA, start+mini, music-mini, h, 0) }
+    }
+    n.to_u32()
+}
+
+// Rounded corners and unpainted margins never capture input, even while
+// another top-level window is open below the rail.
+priv fn contains(e: Element, x: i32, y: i32) -> bool {
+    if e.w <= 0 || e.h <= 0 || e.w > 32768 || e.h > 32768 || e.x < -32768 || e.x > 32768 || e.y < -32768 || e.y > 32768 { return false }
+    if x < e.x || y < e.y || x >= e.x+e.w || y >= e.y+e.h { return false }
+    if e.id != BACK && e.id != PANEL { return true }
+    let r = std.num.min(if e.id == PANEL { 14 } else { 32 }, std.num.min(e.w, e.h)/2)
+    let dx = std.num.max(0, std.num.max(e.x+r-x, x-(e.x+e.w-r)))
+    let dy = std.num.max(0, std.num.max(e.y+r-y, y-(e.y+e.h-r)))
+    dx*dx + dy*dy <= r*r
+}
+
+@export("tb_hit")
+pub fn hit(items: [Element], x: i32, y: i32) -> i32 {
+    pick(items, x, y)
+}
+
+pub fn pick(items: [Element], x: i32, y: i32) -> i32 {
+    if items.is_empty() || items.len() > 128 { return 0 }
+    let inside = false
+    let id: i32 = 0
+    for e in items {
+        if contains(e, x, y) {
+            if e.id == BACK || e.id == PANEL { inside = true }
+            if e.id > 0 { id = e.id }
+        }
+    }
+    if inside { id } else { 0 }
+}

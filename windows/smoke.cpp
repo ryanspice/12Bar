@@ -1,0 +1,231 @@
+#include "shell.hpp"
+
+// A bounded desktop test. It never dispatches an external command, moves
+// the pointer, sends keys to other programs, or writes personal settings.
+void DesktopBar::smokeTest() {
+    if (smokeStage==0 && (!model.links.complete || !avatarReady || !mediaReady) && ticks()-lastTick<8000) return;
+    auto check=[&](bool ok,const char* name){
+        log<<(ok?"PASS ":"FAIL ")<<name<<std::endl;
+        if (!ok) ++failed;
+    };
+    auto press=[&](NativeWindow& window,int id){
+        auto e=window.scene.find(id);
+        if (!e) { check(false,"required control in current layout"); return; }
+        int x=px(e->x+e->w/2,window.surface.scale), y=px(e->y+e->h/2,window.surface.scale);
+        LPARAM local=MAKELPARAM(x,y);
+        SendMessageW(window.handle,WM_LBUTTONDOWN,MK_LBUTTON,local);
+        SendMessageW(window.handle,WM_LBUTTONUP,0,local);
+    };
+    auto passThrough=[&]() {
+        auto e=bar.scene.find(K_SEARCH);
+        if (!e) return false;
+        POINT gap{area.left+px(e->x-5,scale),area.top+px(31,scale)};
+        auto h=WindowFromPoint(gap);
+        return h!=bar.handle && h!=fly.handle && bar.surface.alpha(gap.x-area.left,gap.y-area.top)==0;
+    };
+    switch (smokeStage++) {
+    case 0: {
+        log<<"Inventory "<<model.links.pinned.size()<<" system pins, "<<model.links.programs.size()
+           <<" Start items, "<<model.running.size()<<" other windows, "
+           <<(model.avatar.empty()?"initials":"account picture")<<", "
+           <<(model.media.available?"media session":"no current player")<<std::endl;
+        check(model.links.complete && !model.links.programs.empty(),"live Windows shell inventory");
+        const auto packaged=std::count_if(model.links.programs.begin(),model.links.programs.end(),[](const Target& t){return isShellPath(t.path);});
+        log<<"Apps folder added "<<packaged<<std::endl;
+        check(packaged>0,"Store apps are in the inventory");
+        for (auto& t:model.links.pinned) if (lower(t.app)==L"microsoft.windows.explorer") check(!t.exe.empty(),"File Explorer pin resolves to its program");
+        check(avatarReady && mediaReady,"profile and media queries completed");
+        bar.surface.save(L"native-rail.png");
+        RECT r{}; GetWindowRect(bar.handle,&r);
+        log<<"Desktop "<<area.right-area.left<<" by "<<area.bottom-area.top<<", scale "<<scale
+            <<", top "<<r.top<<", rail height "<<r.bottom-r.top<<std::endl;
+        check(IsWindowVisible(bar.handle) && r.bottom-r.top==px(62,scale),"real layered window at requested height");
+        POINT mid{(area.right+area.left)/2,area.top+px(31,scale)};
+        check(WindowFromPoint(mid)==bar.handle,"actual center belongs to 12Bar");
+        check(passThrough(),"actual transparent gap belongs to another window");
+        check(SendMessageW(bar.handle,WM_MOUSEACTIVATE,0,0)==MA_NOACTIVATE,"inactive click is delivered without activation");
+        // Synthetic icons, because only the running bar may collect real ones.
+        for (unsigned i=0;i<10;++i) {
+            TrayIcon item;
+            item.token=i+1; item.window=bar.handle; item.key=L"smoke"+std::to_wstring(i); item.tip=L"Icon"; item.image=decodeIcon(LoadIconW(nullptr,IDI_SHIELD));
+            model.prefs.icons.emplace_back(item.key,i<3);
+            model.tray.push_back(std::move(item));
+        }
+        model.arrangeTray(); recompute();
+        check(railIcons()==3,"tray icons on the rail");
+        press(bar,K_ICON+1);
+        check(iconClicks==1 && !model.flow.panel,"tray icon click reaches its program once");
+        {
+            auto pull=[&](NativeWindow& from,int id,POINT to) {
+                const auto* e=from.scene.find(id);
+                if (!e) { check(false,"draggable icon"); return; }
+                const POINT at{px(e->x+e->w/2,from.surface.scale),px(e->y+e->h/2,from.surface.scale)};
+                SendMessageW(from.handle,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(at.x,at.y));
+                SendMessageW(from.handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(at.x+px(9,scale),at.y));
+                ScreenToClient(from.handle,&to);
+                SendMessageW(from.handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(to.x,to.y));
+                if (from.handle==bar.handle) fly.surface.save(L"native-tray.png");
+                SendMessageW(from.handle,WM_LBUTTONUP,0,MAKELPARAM(to.x,to.y));
+            };
+            auto spot=[&](const NativeWindow& w,int id) {
+                const auto* e=w.scene.find(id);
+                POINT p{e?px(e->x+e->w/2,w.surface.scale):0,e?px(e->y+e->h/2,w.surface.scale):0};
+                ClientToScreen(w.handle,&p);
+                return p;
+            };
+            const auto first=model.tray[0].token;
+            pull(bar,K_ICON,spot(bar,K_ICON+2));
+            check(model.tray[2].token==first && railIcons()==3 && !model.flow.panel,"drag reorders the rail");
+            pull(bar,K_ICON+2,spot(bar,K_TRAY));
+            check(railIcons()==2 && !model.tray[2].shown && model.tray[2].token==first,"drag onto the arrow tucks an icon away");
+            press(bar,K_TRAY);
+            check(fly.scene.find(K_ICON+2) && fly.scene.find(K_ICON+9),"dropdown lists the other icons");
+            const auto tucked=model.tray[5].token;
+            pull(fly,K_ICON+5,spot(bar,K_ICON+1));
+            check(railIcons()==3 && std::any_of(model.tray.begin(),model.tray.begin()+3,[&](const TrayIcon& t){return t.token==tucked;}),"drag from the dropdown puts an icon on the rail");
+            check(iconClicks==1 && !grabbed && !carrying && !model.carried,"dragging is never a click");
+            dispatch(K_DISMISS);
+        }
+        {
+            const auto order=model.tray.size();
+            TrayIcon item;
+            item.token=99; item.window=bar.handle; item.key=L"dimmernative.exe|1"; item.tip=L"Dimmer"; item.image=decodeIcon(LoadIconW(nullptr,IDI_INFORMATION));
+            model.prefs.icons.emplace_back(item.key,true);
+            model.tray.push_back(std::move(item));
+            model.arrangeTray(); recompute();
+            const bool room=bar.scene.find(K_DISPLAY)!=nullptr;
+            check(model.dimmer.has_value()==room && model.tray.size()==order+(room?0:1),"Dimmer takes the Display slot when there is one");
+            if (room) {
+                const int clicks=iconClicks;
+                press(bar,K_DISPLAY);
+                check(iconClicks==clicks+1 && !model.flow.panel,"Display slot click reaches Dimmer once");
+                bar.surface.save(L"native-dimmer.png");
+            }
+            model.dimmer.reset();
+            std::erase_if(model.tray,[](const TrayIcon& t){return t.token==99;});
+            recompute();
+        }
+        press(bar,K_SEARCH);
+        break;
+    }
+    case 1: {
+        {
+            const auto* field=bar.scene.find(K_EDIT);
+            check(field && !bar.scene.find(K_ANCHOR) && !bar.scene.find(K_TITLE),"the center rail becomes the search field");
+            SetWindowTextW(edit,L"hello world");
+            bar.surface.save(L"native-search-rail.png");
+            placeCaret(px(field?field->x+field->w-4:0,scale),false);
+            check(model.selTo==11,"clicking past the text puts the caret at its end");
+            placeCaret(px(field?field->x:0,scale),true);
+            check(model.selFrom==0 && model.selTo==11,"dragging selects text");
+            SendMessageW(edit,WM_CHAR,L'x',0);
+            check(model.query==L"x" && model.selTo==1,"typing replaces the selection");
+            RECT box{}, panel{}; GetWindowRect(edit,&box); GetWindowRect(fly.handle,&panel);
+            check(box.bottom<=panel.top,"only the painted field shows");
+        }
+        check(IsWindowVisible(fly.handle) && IsWindowVisible(edit) && model.flow.panel==K_SEARCH,"first click opens native edit");
+        SetWindowTextW(edit,L"12BarTestNoMatchesFFF");
+        check(model.query==L"12BarTestNoMatchesFFF" && model.results.empty(),"native edit updates Blood results");
+        check(passThrough(),"gap remains clickable with search open");
+        RECT pos{}; GetWindowRect(fly.handle,&pos);
+        HWND under=WindowFromPoint({area.left+2,pos.top+40});
+        check(under!=fly.handle && under!=bar.handle,"search does not cover full monitor");
+        SendMessageW(edit,WM_KEYDOWN,VK_ESCAPE,0);
+        check(!IsWindowVisible(fly.handle) && fly.scene.count==0,"escape removes search and all hit regions");
+        check(bar.scene.find(K_ANCHOR) && !bar.scene.find(K_EDIT) && bar.scene.find(K_SEARCH) && bar.scene.find(K_SEARCH)->w<=42,"search collapses to its icon");
+        press(bar,K_ANCHOR);
+        check(model.flow.panel==K_ANCHOR && IsWindowVisible(fly.handle),"launcher opens from center");
+        SendMessageW(fly.handle,WM_KEYDOWN,VK_TAB,0);
+        check(fly.key!=0,"keyboard navigation");
+        press(bar,K_PROFILE);
+        break;
+    }
+    case 2: {
+        RECT r{}; GetWindowRect(fly.handle,&r);
+        check(model.flow.panel==K_PROFILE && IsWindowVisible(fly.handle) && area.right-r.right<=px(16,panelScale),"profile hugs right edge");
+        press(fly,K_SETTINGS);
+        check(!IsWindowVisible(fly.handle) && IsWindowVisible(settings.handle),"settings is a separate framed window");
+        press(settings,K_PAGE_SHELL);
+        check(settings.scene.find(K_SHOW_APPS)!=nullptr,"settings section changes");
+        check(settings.scene.find(K_AUTOSTART) && settings.scene.find(K_TASKBAR) && settings.scene.find(K_EDGE) && settings.scene.find(K_UPDATES),"desktop controls present");
+        settings.surface.save(L"native-desktop.png");
+        press(settings,K_PAGE_STYLE);
+        for (int percent:{125,150,100}) {
+            model.prefs.set(K_SCALE,percent);
+            geometry(); recompute();
+            auto e=bar.scene.find(K_ANCHOR);
+            check(e && std::abs(px(e->x+e->w/2,scale)-(area.right-area.left)/2)<=2 && passThrough(),"scaled center and gap");
+        }
+        for (int tall:{36,64,44}) {
+            model.prefs.set(K_HEIGHT,tall);
+            geometry(); recompute();
+            RECT box{}; GetWindowRect(bar.handle,&box);
+            check(box.bottom-box.top==px(tall+18,scale) && passThrough(),"bar height follows its slider");
+        }
+        for (int edge:{120,0,14}) {
+            model.prefs.set(K_EDGE,edge);
+            geometry(); recompute();
+            auto e=bar.scene.find(K_PROFILE);
+            check(e && dip(area.right-area.left,scale)-e->x-e->w==edge,"bar keeps its distance from the screen edge");
+        }
+        check(settings.scene.find(K_HEIGHT) && settings.scene.find(K_MATERIAL) && settings.scene.find(K_START_ICON),"appearance controls present");
+        settings.surface.save(L"native-settings.png");
+        press(settings,K_THEME);
+        check(model.prefs[K_THEME]==1,"theme state applied in memory");
+        press(settings,K_EXIT_PANEL);
+        check(!IsWindowVisible(settings.handle),"settings closes");
+        press(bar,K_PROFILE); press(fly,K_TRAY);
+        check(model.flow.panel==K_TRAY && fly.scene.find(K_VOLUME),"quick controls open");
+        break;
+    }
+    case 3:
+        dispatch(K_MEDIA);
+        check(IsWindowVisible(fly.handle) && fly.scene.find(K_STATION),"media opens without starting playback");
+        check(IsWindowVisible(edit) && GetParent(edit)==fly.handle,"link field is ready");
+        SetWindowTextW(edit,L"file:///C:/Windows/notepad.exe");
+        press(fly,K_ADD);
+        check(model.prefs.stations.size()==1 && !model.linkNote.empty(),"only web links are accepted");
+        SetWindowTextW(edit,L"youtube.com/watch?v=test");
+        press(fly,K_ADD);
+        check(model.prefs.stations.size()==2 && model.prefs.stations[1].url==L"https://youtube.com/watch?v=test" && model.query.empty(),"link added and field cleared");
+        press(fly,K_STATION+1);
+        check(model.prefs.station==1 && model.flow.panel==K_MEDIA && IsWindowVisible(fly.handle),"picking a link selects it and keeps the controls open");
+        fly.surface.save(L"native-media.png");
+        press(fly,K_REMOVE+1);
+        check(model.prefs.stations.size()==1 && model.prefs.station==0 && !fly.scene.find(K_STATION+1),"link removed");
+        press(fly,K_REMOVE);
+        check(model.prefs.stations.empty() && fly.scene.find(K_EMPTY),"an empty list stays usable");
+        dispatch(K_DISMISS);
+        tb_step(&model.flow,1,K_ANCHOR,0,0);
+        tb_step(&model.flow,1,K_ANCHOR,999,0);
+        check(model.flow.panel==0,"dropdown remains closed until dwell completes");
+        tb_step(&model.flow,1,K_ANCHOR,1,0);
+        syncPanel(false);
+        check(IsWindowVisible(fly.handle) && model.flow.passive && model.flow.panel==K_WINDOWS,"one-second passive window list");
+        dispatch(K_DISMISS);
+        press(bar,K_SEARCH);
+        SetWindowTextW(edit,L"notepad");
+        check(!model.results.empty() || GetUserDefaultUILanguage()!=0x0409,"native indexed search rerun");
+        for (auto name:{L"Calculator",L"Settings"}) {
+            SetWindowTextW(edit,name);
+            check(!model.results.empty() && lower(model.results.front().title)==lower(name),"Store app is the first search result");
+        }
+        fly.surface.save(L"native-search.png");
+        check(IsWindowVisible(fly.handle) && fly.scene.count && fly.key!=0,"reopened search accepts keyboard selection");
+        dispatch(K_HIDE);
+        check(!IsWindowVisible(bar.handle) && !IsWindowVisible(fly.handle) && !bar.scene.count && !fly.scene.count,"hidden bar and flyout are inert");
+        dispatch(K_REVEAL);
+        fullscreen=true; recompute();
+        check(!IsWindowVisible(bar.handle),"bar yields to a fullscreen app");
+        dispatch(K_SEARCH);
+        check(IsWindowVisible(bar.handle) && IsWindowVisible(fly.handle) && model.flow.panel==K_SEARCH,"search opens over a fullscreen app");
+        dispatch(K_DISMISS);
+        break;
+    default:
+        check(IsWindowVisible(bar.handle) && passThrough() && !model.flow.panel,"restored hit map");
+        check(blood_last_trap_code()==0,"no runtime trap");
+        log<<"Failures "<<failed<<std::endl;
+        PostQuitMessage(failed?7:0);
+        break;
+    }
+}

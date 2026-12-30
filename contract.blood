@@ -1,0 +1,144 @@
+namespace twelve
+
+// This is the sole source of command identifiers. build.ps1 projects these
+// constants into the Windows adapter so input and drawing always agree.
+pub const BACK: i32 = -1
+pub const MID: i32 = -2
+pub const PLATE: i32 = -3
+pub const PANEL: i32 = -4
+pub const GROUP: i32 = -5
+pub const DIVIDER: i32 = -6
+pub const HEADING: i32 = -7
+pub const EMPTY: i32 = -8
+pub const METER: i32 = -9
+pub const SEARCH: i32 = 1
+pub const ANCHOR: i32 = 2
+pub const TITLE: i32 = 3
+pub const WINDOWS: i32 = 4
+pub const WIDGETS: i32 = 5
+pub const TASKVIEW: i32 = 6
+pub const START: i32 = 7
+pub const MEDIA: i32 = 8
+pub const PLAY: i32 = 9
+pub const TRAY: i32 = 10
+pub const NETWORK: i32 = 11
+pub const SOUND: i32 = 12
+pub const DISPLAY: i32 = 13
+pub const CLOCK: i32 = 14
+pub const PROFILE: i32 = 15
+pub const PINS: i32 = 16
+pub const SETTINGS: i32 = 17
+pub const ACCOUNT: i32 = 18
+pub const OSSETTINGS: i32 = 19
+pub const DESKTOP: i32 = 20
+pub const EXPLORER: i32 = 21
+pub const NOTIFY: i32 = 22
+pub const AUDIO: i32 = 23
+pub const MIXER: i32 = 24
+pub const BLUETOOTH: i32 = 25
+pub const MUTE: i32 = 26
+pub const VOLUME: i32 = 27
+pub const POWER: i32 = 28
+pub const SYSTEM_SEARCH: i32 = 29
+pub const OPEN_VIDEO: i32 = 30
+pub const HIDE: i32 = 31
+pub const QUIT: i32 = 32
+pub const REVEAL: i32 = 33
+pub const DISMISS: i32 = 34
+pub const EDIT: i32 = 35
+pub const PREVIOUS: i32 = 36
+pub const MORE: i32 = 37
+pub const COPILOT: i32 = 38
+pub const ADD: i32 = 39
+pub const PIN: i32 = 1000
+pub const APP: i32 = 2000
+pub const RESULT: i32 = 3000
+pub const ICON: i32 = 5000
+pub const OPTION: i32 = 4000
+pub const THEME: i32 = 4001
+pub const SCALE: i32 = 4002
+pub const OFFSET_X: i32 = 4003
+pub const OFFSET_Y: i32 = 4004
+pub const OPACITY: i32 = 4005
+pub const LEFT: i32 = 4006
+pub const SHOW_PINS: i32 = 4007
+pub const SHOW_APPS: i32 = 4008
+pub const SHOW_MEDIA: i32 = 4009
+pub const MEDIA_TITLE: i32 = 4010
+pub const AUTO_HIDE: i32 = 4011
+pub const REDUCED: i32 = 4012
+pub const RESERVE: i32 = 4013
+pub const CLOCK_MODE: i32 = 4014
+pub const PROGRESS: i32 = 4015
+pub const FONT: i32 = 4016
+pub const LABEL: i32 = 4017
+pub const MONITOR: i32 = 4018
+pub const HEIGHT: i32 = 4019
+pub const EDGE: i32 = 4020
+pub const MATERIAL: i32 = 4021
+pub const START_ICON: i32 = 4022
+pub const AUTOSTART: i32 = 4023
+pub const TASKBAR: i32 = 4024
+pub const TRAY_ICONS: i32 = 4025
+pub const IDLE_SEARCH: i32 = 4026
+pub const UPDATES: i32 = 4027
+pub const RESET: i32 = 4028
+pub const PAGE_STYLE: i32 = 4029
+pub const PAGE_SHELL: i32 = 4030
+pub const PAGE_MEDIA: i32 = 4031
+pub const EXIT_PANEL: i32 = 4032
+pub const STATION: i32 = 4100
+pub const REMOVE: i32 = 4200
+
+@repr(C, nopad) @derive(Copy)
+pub struct Element {
+    id: i32
+    x: i32
+    y: i32
+    w: i32
+    h: i32
+    arg: i32
+}
+
+@repr(C, nopad) @derive(Copy)
+pub struct View {
+    width: i32
+    height: i32
+    offset_x: i32
+    icons: i32
+    pins: i32
+    apps: i32
+    focused: i32
+    title: i32
+    media: i32
+    left: i32
+    hidden: i32
+    expanded: i32
+    show_clock: i32
+    preview: i32
+    rail: i32
+    edge: i32
+}
+
+@repr(C, nopad) @derive(Copy)
+pub struct Flow {
+    panel: i32
+    hidden: i32
+    hover: i32
+    elapsed: i32
+    outside: i32
+    passive: i32
+    page: i32
+    section: i32
+}
+
+pub fn box_at(id: i32, x: i32, y: i32, w: i32, h: i32, arg: i32) -> Element {
+    Element { id: id, x: x, y: y, w: w, h: h, arg: arg }
+}
+
+pub fn add(mut out: [Element], mut count: u64, e: Element) {
+    out[count] = e
+    count += 1
+}
+
+pub fn main() -> u8 { 0 }

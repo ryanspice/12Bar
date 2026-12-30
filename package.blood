@@ -1,0 +1,10 @@
+Package {
+    name: "twelve"
+    version: "0.1.0"
+    entry: "twelve.main"
+    caps: []
+    ffi: Ffi { symbols: [
+        "tb_frame", "tb_panel", "tb_hit", "tb_event", "tb_step",
+        "tb_setting", "tb_rank", "tb_next", "tb_range"
+    ] }
+}

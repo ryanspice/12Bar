@@ -1,0 +1,223 @@
+namespace twelve
+
+// A panel is a separate native window. Its first element carries the desired
+// horizontal position on the bar. Other coordinates are client-local.
+priv fn row(mut out: [Element], mut n: u64, id: i32, y: i32, w: i32, h: i32, arg: i32) {
+    add(mut out, mut n, box_at(id, 12, y, w-24, h, arg))
+}
+
+priv fn list_panel(mut out: [Element], mut n: u64, f: Flow, w: i32, h: i32, total: i32) -> i32 {
+    let searching = f.panel == SEARCH
+    let start: i32 = if searching { 12 } else { 54 }
+    let lines = std.num.clamp((h-start-60)/46, 1, 9)
+    let offset = std.num.clamp(f.page, 0, std.num.max(0, total-lines))
+    let shown = std.num.min(lines, total-offset)
+    if !searching { row(mut out, mut n, HEADING, 9, w, 36, f.panel) }
+    if shown == 0 { row(mut out, mut n, EMPTY, start, w, 46, f.panel) }
+    for i in 0..shown.to_u64() {
+        let index = i.to_i32()+offset
+        row(mut out, mut n, RESULT+index, start+i.to_i32()*46, w, 44, index)
+    }
+    let bottom = start+std.num.max(shown, 1)*46+6
+    let space: i32 = if total > shown { 84 } else { 0 }
+    add(mut out, mut n, box_at(if searching { SYSTEM_SEARCH } else { SEARCH }, 12, bottom, w-24-space, 38, 0))
+    if offset > 0 { add(mut out, mut n, box_at(PREVIOUS, w-92, bottom, 38, 38, lines)) }
+    if offset+shown < total { add(mut out, mut n, box_at(MORE, w-50, bottom, 38, 38, lines)) }
+    bottom+50
+}
+
+// Tray icons that are not on the rail come first. The host puts the index of
+// the first such icon in page.
+priv fn quick(mut out: [Element], mut n: u64, first: i32, w: i32, h: i32, total: i32) -> i32 {
+    row(mut out, mut n, HEADING, 9, w, 36, TRAY)
+    let from = std.num.clamp(first, 0, total)
+    let cols = std.num.clamp((w-24)/43, 1, 8)
+    let lines = std.num.clamp((h-372)/42, 0, 4)
+    let shown = std.num.min(total-from, cols*lines)
+    let cell = (w-24)/cols
+    for j in 0..shown.to_u64() {
+        let i = j.to_i32()
+        add(mut out, mut n, box_at(ICON+from+i, 12+(i%cols)*cell, 50+(i/cols)*42, cell, 40, 0))
+    }
+    if shown == 0 && lines > 0 { row(mut out, mut n, EMPTY, 50, w, 40, TRAY) }
+    let down: i32 = if lines == 0 { 0 } else { (std.num.max(shown, 1)+cols-1)/cols*42+4 }
+    let tile = (w-40)/3
+    for j in 0..6 {
+        let i = j.to_i32()
+        let id = match i {
+            0 => NETWORK
+            1 => BLUETOOTH
+            2 => DISPLAY
+            3 => MIXER
+            4 => NOTIFY
+            _ => POWER
+        }
+        add(mut out, mut n, box_at(id, 12+(i%3)*(tile+8), 54+down+(i/3)*72, tile, 64, 1))
+    }
+    add(mut out, mut n, box_at(MUTE, 12, 205+down, 44, 44, 0))
+    add(mut out, mut n, box_at(VOLUME, 60, 205+down, w-74, 44, 0))
+    row(mut out, mut n, DIVIDER, 258+down, w, 1, 0)
+    row(mut out, mut n, OSSETTINGS, 268+down, w, 40, 0)
+    row(mut out, mut n, SETTINGS, 310+down, w, 40, 0)
+    362+down
+}
+
+priv fn profile_panel(mut out: [Element], mut n: u64, w: i32) -> i32 {
+    row(mut out, mut n, ACCOUNT, 12, w, 66, 0)
+    row(mut out, mut n, DIVIDER, 88, w, 1, 0)
+    for j in 0..5 {
+        let i = j.to_i32()
+        let id = match i {
+            0 => SETTINGS
+            1 => TRAY
+            2 => OSSETTINGS
+            3 => HIDE
+            _ => QUIT
+        }
+        row(mut out, mut n, id, 98+i*42, w, 41, 0)
+    }
+    320
+}
+
+// A compass of common destinations surrounding the system Start shortcut.
+priv fn compass(mut out: [Element], mut n: u64, w: i32) -> i32 {
+    let tile = (w-40)/3
+    for j in 0..9 {
+        let i = j.to_i32()
+        let id = match i {
+            0 => PINS
+            1 => WINDOWS
+            2 => TASKVIEW
+            3 => SEARCH
+            4 => START
+            5 => EXPLORER
+            6 => DESKTOP
+            7 => MEDIA
+            _ => SETTINGS
+        }
+        add(mut out, mut n, box_at(id, 12+(i%3)*(tile+8), 12+(i/3)*88, tile, 80, 1))
+    }
+    280
+}
+
+// Windows' player and volume stay on top. Below them a field takes new links,
+// followed by the saved ones, each with its own remove button.
+priv fn transport(mut out: [Element], mut n: u64, page: i32, w: i32, h: i32, total: i32) -> i32 {
+    row(mut out, mut n, HEADING, 10, w, 34, MEDIA)
+    row(mut out, mut n, PLAY, 52, w, 70, 1)
+    add(mut out, mut n, box_at(MUTE, 12, 131, 44, 44, 0))
+    add(mut out, mut n, box_at(VOLUME, 60, 131, w-74, 44, 0))
+    add(mut out, mut n, box_at(EDIT, 12, 185, w-70, 40, 0))
+    add(mut out, mut n, box_at(ADD, w-50, 185, 38, 40, 0))
+    let count = std.num.min(total, 100)
+    let lines = std.num.clamp((h-293)/46, 1, 6)
+    let offset = std.num.clamp(page, 0, std.num.max(0, count-lines))
+    let shown = std.num.min(lines, count-offset)
+    if shown == 0 { row(mut out, mut n, EMPTY, 235, w, 44, MEDIA) }
+    for j in 0..shown.to_u64() {
+        let i = j.to_i32()
+        add(mut out, mut n, box_at(STATION+offset+i, 12, 235+i*46, w-66, 44, offset+i))
+        add(mut out, mut n, box_at(REMOVE+offset+i, w-50, 235+i*46, 38, 44, offset+i))
+    }
+    let bottom = 241+std.num.max(shown, 1)*46
+    let space: i32 = if count > shown { 84 } else { 0 }
+    add(mut out, mut n, box_at(MIXER, 12, bottom, w-24-space, 38, 0))
+    if offset > 0 { add(mut out, mut n, box_at(PREVIOUS, w-92, bottom, 38, 38, lines)) }
+    if offset+shown < count { add(mut out, mut n, box_at(MORE, w-50, bottom, 38, 38, lines)) }
+    bottom+50
+}
+
+priv fn preferences(mut out: [Element], mut n: u64, section: i32, w: i32, h: i32) -> i32 {
+    let wide = w >= 644
+    let sidebar: i32 = if wide { 185 } else { 0 }
+    let x = sidebar+18
+    let span = w-x-18
+    let column = (w-36)/3
+    let top: i32 = if wide { 70 } else { 113 }
+    let rows: i32 = if section == 0 { 9 } else if section == 1 { 14 } else { 3 }
+    let pitch = std.num.clamp((h-top-68)/rows, 34, 58)
+    if wide { add(mut out, mut n, box_at(GROUP, 0, 0, sidebar, h, 0)) }
+    add(mut out, mut n, box_at(HEADING, 18, 10, w-36, 46, SETTINGS))
+    for j in 0..3 {
+        let i = j.to_i32()
+        let at = if wide { 12 } else { 18+i*column }
+        let y = if wide { top+i*45 } else { 60 }
+        add(mut out, mut n, box_at(PAGE_STYLE+i, at, y, if wide { sidebar-24 } else { column-3 }, 40, if i == section { 1 } else { 0 }))
+    }
+    for j in 0..rows.to_u64() {
+        let i = j.to_i32()
+        let id = match section {
+            1 => match i {
+                0 => AUTOSTART
+                1 => TASKBAR
+                2 => OFFSET_Y
+                3 => EDGE
+                4 => OFFSET_X
+                5 => LEFT
+                6 => SHOW_PINS
+                7 => SHOW_APPS
+                8 => CLOCK_MODE
+                9 => TRAY_ICONS
+                10 => AUTO_HIDE
+                11 => RESERVE
+                12 => MONITOR
+                _ => UPDATES
+            }
+            2 => match i {
+                0 => SHOW_MEDIA
+                1 => MEDIA_TITLE
+                _ => PROGRESS
+            }
+            _ => match i {
+                0 => THEME
+                1 => MATERIAL
+                2 => OPACITY
+                3 => HEIGHT
+                4 => SCALE
+                5 => START_ICON
+                6 => IDLE_SEARCH
+                7 => FONT
+                _ => REDUCED
+            }
+        }
+        add(mut out, mut n, box_at(id, x, top+pitch*i, span, pitch-4, 0))
+    }
+    let foot = h-54
+    add(mut out, mut n, box_at(RESET, x, foot, 149, 39, 0))
+    add(mut out, mut n, box_at(EXIT_PANEL, w-124, foot, 106, 39, 0))
+    h
+}
+
+@export("tb_panel")
+pub fn panel(mut out: [Element], states: [Flow], width: i32, height: i32, anchor: i32, total: i32) -> u32 {
+    if states.len() != 1 || out.len() < 48 || width < 240 || height < 270 || width > 32768 || height > 32768 || total < 0 || total > 999 { return 0 }
+    let f = states[0]
+    if f.hidden != 0 || f.panel == 0 { return 0 }
+    let n: u64 = 1
+    let target: i32 = match f.panel {
+        SEARCH => 560
+        WINDOWS => 424
+        PINS => 424
+        PROFILE => 300
+        MEDIA => 376
+        _ => 368
+    }
+    let w = if f.panel == SETTINGS { width } else { std.num.min(width-16, target) }
+    let h = match f.panel {
+        ANCHOR => compass(mut out, mut n, w)
+        PROFILE => profile_panel(mut out, mut n, w)
+        TRAY => quick(mut out, mut n, f.page, w, height, total)
+        MEDIA => transport(mut out, mut n, f.page, w, height, total)
+        SETTINGS => {
+            if width < 410 || height < 650 { return 0 }
+            preferences(mut out, mut n, f.section, w, height)
+        }
+        SEARCH | WINDOWS | PINS => list_panel(mut out, mut n, f, w, height, total)
+        _ => 0
+    }
+    if h == 0 || h > height { return 0 }
+    let left = if f.panel == SETTINGS { 0 } else if f.panel == PROFILE || f.panel == TRAY { width-w-std.num.min(14, (width-w)/2) }
+        else { std.num.clamp(std.num.clamp(anchor, 0, width)-w/2, 8, width-w-8) }
+    out[0] = box_at(PANEL, 0, 0, w, h, left)
+    n.to_u32()
+}

@@ -1,0 +1,426 @@
+#include "features.hpp"
+#include "update.hpp"
+#include "pace.hpp"
+#include "tray.hpp"
+
+static Model example(bool dark) {
+    Model m;
+    m.fixture=true;
+    m.prefs.defaults();
+    m.prefs.set(K_THEME,dark?2:1);
+    m.dark=dark;
+    m.user=L"Alex Morgan"; m.initials=L"AM";
+    m.time=L"5:12 PM"; m.date=L"Dec 29"; m.weekday=L"Tue";
+    m.sound={64,false}; m.connected=true;
+    wchar_t dir[MAX_PATH]{};
+    GetWindowsDirectoryW(dir,MAX_PATH);
+    const fs::path root(dir);
+    auto item=[&](const wchar_t* text,const wchar_t* path,Source type) {
+        auto file=(root/path).make_preferred().wstring();
+        return Target{text,file,file,nullptr,0,type};
+    };
+    m.active=item(L"Documents – File Explorer",L"explorer.exe",Source::Window);
+    m.links.pinned={
+        item(L"Notepad",L"system32/notepad.exe",Source::Pinned),
+        item(L"Terminal",L"system32/cmd.exe",Source::Pinned),
+        item(L"Calculator",L"system32/calc.exe",Source::Pinned),
+        item(L"Settings",L"system32/control.exe",Source::Pinned)
+    };
+    m.rebuildPins();
+    m.running={
+        item(L"Sketch – Paint",L"system32/mspaint.exe",Source::Window),
+        item(L"System settings",L"system32/control.exe",Source::Window),
+        item(L"Notes – Notepad",L"system32/notepad.exe",Source::Window),
+        item(L"Task Manager",L"system32/Taskmgr.exe",Source::Window),
+        item(L"Display",L"system32/desk.cpl",Source::Window)
+    };
+    m.running[1].minimized=true;
+    const LPCWSTR faces[]={IDI_INFORMATION,IDI_WARNING,IDI_SHIELD,IDI_QUESTION,IDI_ERROR,IDI_APPLICATION};
+    for (unsigned i=0;i<14;++i) {
+        TrayIcon icon;
+        icon.token=i+1; icon.key=L"app"+std::to_wstring(i)+L".exe|1"; icon.tip=L"App "+std::to_wstring(i);
+        icon.image=decodeIcon(LoadIconW(nullptr,faces[i%6]));
+        m.prefs.icons.emplace_back(icon.key,i<6);
+        m.tray.push_back(std::move(icon));
+    }
+    m.arrangeTray();
+    m.prefs.stations.push_back({L"https://www.youtube.com/watch?v=abc",L"Tavern music for a long evening of questing"});
+    m.prefs.stations.push_back({L"https://radio.example.com/ambient",L""});
+    m.prefs.station=1;
+    m.media={L"World of Warcraft",L"Saved stream",false,true,425};
+    return m;
+}
+
+int verify() {
+    std::ofstream report(L"verification.txt");
+    auto check=[&](bool value,const char* op){
+        if (!value) { report<<"FAILED "<<op<<", Blood trap "<<blood_last_trap_code()<<std::endl; throw std::runtime_error(op); }
+    };
+    int frames=0, hits=0, panels=0;
+    for (bool dark:{false,true}) {
+        auto m=example(dark);
+        Scene bar, fly;
+        const int title=measureTitle(m);
+        for (int w:{240,320,390,480,640,800,960,1024,1280,1366,1536,1920,2560,3840,5120}) {
+            for (double dpi:{1.,1.25,1.5,2.}) {
+                for (int offset:{-300,0,300}) {
+                    m.prefs.set(K_OFFSET_X,offset);
+                    bar.layout(m.view(w,1080,title));
+                    check(bar.count>0 && !blood_last_trap_code(),"Blood layout");
+                    auto center=bar.find(K_ANCHOR);
+                    check(center && (offset!=0 || center->x+center->w/2==w/2),"fixed center");
+                    for (size_t i=0;i<bar.count;++i) {
+                        const auto& e=bar.tiles[i];
+                        if (e.id<=0) continue;
+                        int x=dip(px(e.x+e.w/2,dpi),dpi), y=dip(px(e.y+e.h/2,dpi),dpi);
+                        check(bar.hit(x,y)==e.id,"pixel to target round trip");
+                        ++hits;
+                    }
+                    if (offset==0) {
+                        Surface surface;
+                        surface.begin(px(w,dpi),px(62,dpi),dpi);
+                        paint(surface,bar,m,0);
+                        check(surface.alpha(px(w/2,dpi),px(31,dpi))>100,"painted center");
+                        check(surface.horizontalContrast(*center)>40,"real center icon has detail over the plate");
+                        for (int x=0;x<surface.pixelWidth();x+=7) {
+                            check(surface.alpha(x,0)==0 && surface.alpha(x,surface.pixelHeight()-1)==0,"unclipped transparent envelope");
+                        }
+                        check(surface.alpha(0,px(31,dpi))==0,"edge is transparent");
+                        ++frames;
+                    }
+                }
+            }
+        }
+        report<<"PASS "<<(dark?"dark":"light")<<" frame and pointer coverage"<<std::endl;
+        m.prefs.set(K_OFFSET_X,0);
+        for (int id:{K_SEARCH,K_WINDOWS,K_PINS,K_ANCHOR,K_PROFILE,K_TRAY,K_MEDIA,K_SETTINGS}) {
+            tb_event(&m.flow,1,id,0);
+            m.search();
+            for (int w:{390,800,1366,1920}) {
+                int width=id==K_SETTINGS?settingsWidth:w;
+                bar.layout(m.view(w,768,title));
+                if (id==K_TRAY) m.flow.page=static_cast<int>(std::count_if(bar.tiles.begin(),bar.tiles.begin()+static_cast<ptrdiff_t>(bar.count),[](const Tile& t){return t.id>=K_ICON;}));
+                fly.popup(m.flow,width,settingsHeight,w/2,static_cast<int>(id==K_TRAY?m.tray.size():id==K_MEDIA?m.prefs.stations.size():m.results.size()));
+                check(fly.count>1 && fly.tiles[0].w+fly.tiles[0].arg<=width,"panel screen bounds");
+                for (size_t i=1;i<fly.count;++i) {
+                    auto& e=fly.tiles[i];
+                    if (e.id>0) check(fly.hit(e.x+e.w/2,e.y+e.h/2)==e.id,"panel hit");
+                }
+                ++panels;
+                if (w==1366) {
+                    Surface proof;
+                    if (id==K_SETTINGS) {
+                        proof.begin(width,settingsHeight,1.);
+                        paint(proof,fly,m,id);
+                    } else {
+                        bar.layout(m.view(w,768,title));
+                        paintFixture(proof,bar,&fly,m,w,fly.tiles[0].h+84,1.);
+                    }
+                    proof.save(fs::path((dark?L"dark-":L"light-")+std::to_wstring(id)+L".png"));
+                }
+            }
+            tb_event(&m.flow,1,K_DISMISS,0);
+        }
+        for (int w:{390,1024,1536,1920,3840}) {
+            Surface proof;
+            bar.layout(m.view(w,1080,title));
+            paintFixture(proof,bar,nullptr,m,w,62,1.);
+            proof.save(fs::path((dark?L"dark-rail-":L"light-rail-")+std::to_wstring(w)+L".png"));
+        }
+        // Animation repaints single tiles. The result must equal a full frame.
+        for (double dpi:{1.,1.25,1.5,1.75,2.}) {
+            bar.layout(m.view(1536,1080,title));
+            Surface moving, whole;
+            const int w=px(1536,dpi), h=px(62,dpi);
+            moving.begin(w,h,dpi); paint(moving,bar,m,0);
+            for (size_t i=0;i<bar.count;++i) {
+                const auto e=bar.tiles[i];
+                if (e.id<=0) continue;
+                for (float phase:{.4f,1.f}) {
+                    m.hover=e.id; m.phase=phase; m.flow.elapsed=600;
+                    const RECT area{px(e.x-2,dpi),0,px(e.x+e.w+2,dpi),h};
+                    moving.begin(w,h,dpi,&area); paint(moving,bar,m,0);
+                    whole.begin(w,h,dpi); paint(whole,bar,m,0);
+                    check(moving.same(whole),"partial frame equals a full frame");
+                }
+                m.hover=0; m.flow.elapsed=0;
+                const RECT area{px(e.x-2,dpi),0,px(e.x+e.w+2,dpi),h};
+                moving.begin(w,h,dpi,&area); paint(moving,bar,m,0);
+            }
+        }
+        m.phase=1.f;
+        report<<"PASS "<<(dark?"dark":"light")<<" partial frames match full frames"<<std::endl;
+        // Every height, distance and scale keeps clicks on what is painted.
+        int sizes=0;
+        for (int tall:{36,44,52,64}) for (int edge:{0,14,240}) for (double dpi:{1.,1.25,2.}) for (int w:{390,1536,3840}) {
+            m.prefs.set(K_HEIGHT,tall); m.prefs.set(K_EDGE,edge);
+            bar.layout(m.view(w,1080,title));
+            check(bar.count>0 && !blood_last_trap_code(),"sized rail");
+            Surface sized;
+            const int high=px(tall+18,dpi);
+            sized.begin(px(w,dpi),high,dpi); paint(sized,bar,m,0);
+            const auto* icon=bar.find(K_ANCHOR);
+            check(icon!=nullptr,"sized center");
+            check(sized.alpha(px(icon->x+icon->w/2,dpi),high/2)>100,"sized center is painted");
+            for (int x=0;x<sized.pixelWidth();x+=7) check(sized.alpha(x,0)==0 && sized.alpha(x,high-1)==0,"sized rail is not cut off");
+            for (size_t i=0;i<bar.count;++i) if (bar.tiles[i].id>0)
+                check(sized.alpha(px(bar.tiles[i].x+bar.tiles[i].w/2,dpi),high/2)>0,"sized target is painted");
+            ++sizes;
+        }
+        // A movement ends on exactly the pixels a still rail has.
+        m.prefs.set(K_HEIGHT,44); m.prefs.set(K_EDGE,14);
+        bar.layout(m.view(1536,1080,title));
+        {
+            Surface still, ended;
+            still.begin(1536,62,1.); paint(still,bar,m,0);
+            for (size_t i=0;i<bar.count;++i) { const auto& e=bar.tiles[i];
+                bar.shown[i]={static_cast<float>(e.x),static_cast<float>(e.y),static_cast<float>(e.x+e.w),static_cast<float>(e.y+e.h)}; }
+            bar.moving=true; ended.begin(1536,62,1.); paint(ended,bar,m,0); bar.moving=false;
+            check(still.same(ended),"movement ends in place");
+        }
+        report<<"PASS "<<(dark?"dark ":"light ")<<sizes<<" height, distance and scale combinations"<<std::endl;
+        // Real wallpaper, so the proof images show the material.
+        const RECT whole{0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
+        setBackdrop(readBackdrop(whole,dark));
+        m.mica={0,0,1536,864};
+        for (int tall:{36,44,64}) {
+            m.prefs.set(K_HEIGHT,tall);
+            for (int style=0;style<=4;++style) {
+                if (style && tall!=44) continue;
+                m.prefs.set(K_START_ICON,style);
+                bar.layout(m.view(1536,1080,title));
+                Surface proof;
+                paintFixture(proof,bar,nullptr,m,1536,tall+18,1.);
+                proof.save(fs::path((dark?L"dark-mica-":L"light-mica-")+std::to_wstring(tall)+L"-"+std::to_wstring(style)+L".png"));
+            }
+        }
+        m.prefs.set(K_HEIGHT,44); m.prefs.set(K_START_ICON,0); m.mica={};
+        setBackdrop({});
+        m.active=Target{};
+        bar.layout(m.view(1536,1080,0));
+        check(!bar.find(K_TITLE) && bar.find(K_ANCHOR),"resting state");
+        Surface idle;
+        paintFixture(idle,bar,nullptr,m,1536,62,1.);
+        idle.save(fs::path(dark?L"dark-rest.png":L"light-rest.png"));
+        check(bar.find(K_SEARCH)->w>200 && bar.find(K_SEARCH)->x==768-150 && bar.find(K_ANCHOR)->arg<0,"idle search bar");
+        m.prefs.set(K_IDLE_SEARCH,0);
+        bar.layout(m.view(1536,1080,0));
+        check(bar.find(K_SEARCH)->w<=42 && bar.find(K_ANCHOR)->x+bar.find(K_ANCHOR)->w/2==768,"idle Start icon");
+        m.prefs.set(K_IDLE_SEARCH,1);
+        m.flow.panel=K_SEARCH;
+        m.query=L"notepad"; m.search();
+        check(!m.results.empty() && m.results.front().title==L"Notepad","exact text beats contained text");
+        m.query=L"no_result_96A"; m.search();
+        check(m.results.empty(),"no phantom result");
+        auto pinned=m.pins[0];
+        m.togglePin(pinned);
+        check(!m.isPinned(pinned),"unpin snapshot");
+        m.togglePin(pinned);
+        check(m.isPinned(pinned),"pin snapshot");
+        m.prefs.set(K_OFFSET_X,-107);
+        const auto path=fs::current_path()/(dark?L"dark-preferences.txt":L"light-preferences.txt");
+        check(m.prefs.write(path),"save preferences");
+        Options stored;
+        stored.read(path);
+        check(stored.values==m.prefs.values && stored.favorites==m.prefs.favorites && stored.removed==m.prefs.removed && stored.stations==m.prefs.stations && stored.station==1,"settings round trip");
+        check(!blood_last_trap_code(),"no Blood trap");
+    }
+    {
+        auto m=example(true);
+        auto shown=[&]{ return std::count_if(m.tray.begin(),m.tray.end(),[](const TrayIcon& t){return t.shown;}); };
+        check(shown()==6 && m.tray.size()==14,"remembered rail icons");
+        check(m.moveIcon(10,true,2) && m.tray[2].token==10 && shown()==7,"dropdown icon joins the rail where dropped");
+        check(!m.moveIcon(10,true,2),"dropping in place changes nothing");
+        check(m.moveIcon(1,true,99) && m.tray[6].token==1,"rail icons reorder");
+        check(m.moveIcon(2,false,0) && m.tray[6].token==2 && !m.tray[6].shown,"rail icon goes to the dropdown");
+        vector<unsigned> order;
+        for (auto& t:m.tray) order.push_back(t.token);
+        const auto file=fs::current_path()/L"tray-preferences.txt";
+        check(m.prefs.write(file),"save tray order");
+        m.prefs.read(file);
+        std::reverse(m.tray.begin(),m.tray.end());
+        m.arrangeTray();
+        for (size_t i=0;i<order.size();++i) check(m.tray[i].token==order[i],"tray order survives a restart");
+        report<<"PASS tray icon moves and remembered order"<<std::endl;
+    }
+    {
+        auto m=example(true);
+        TrayIcon icon;
+        icon.token=50; icon.key=L"dimmernative.exe|1"; icon.tip=L"Dimmer";
+        m.prefs.icons.emplace(m.prefs.icons.begin(),icon.key,true);
+        m.tray.push_back(std::move(icon));
+        m.arrangeTray();
+        check(!m.dimmer && m.tray.size()==15 && m.tray[0].token==50,"without a Display slot Dimmer is an ordinary icon");
+        m.displaySlot=true; m.arrangeTray();
+        check(m.dimmer && m.tray.size()==14 && m.railIcon(K_DISPLAY)->token==50 && m.describe(K_DISPLAY)==L"Dimmer","Dimmer replaces the Display shortcut");
+        check(!m.icon(K_DISPLAY),"Quick settings keeps Windows display settings");
+        m.displaySlot=false; m.arrangeTray();
+        check(!m.dimmer && m.tray.size()==15 && m.tray[0].token==50,"Dimmer returns to its remembered place");
+        report<<"PASS Dimmer in the Display slot"<<std::endl;
+    }
+    {
+        // The same bytes Shell_NotifyIcon sends, to a tray with a private name.
+        const wchar_t name[]=L"12Bar.Blood.TestTray";
+        HWND owner=CreateWindowExW(0,L"STATIC",nullptr,0,0,0,0,0,HWND_MESSAGE,nullptr,GetModuleHandleW(nullptr),nullptr);
+        check(owner && startTray(owner,name),"private tray");
+        const HWND host=FindWindowW(name,nullptr);
+        check(host!=nullptr,"tray can be found by name");
+        vector<DWORD> wire(241);
+        auto send=[&](DWORD command,DWORD id,DWORD flags,HICON icon,const wchar_t* tip,DWORD state=0,DWORD version=0) {
+            std::fill(wire.begin(),wire.end(),0u);
+            wire[0]=0x34753423; wire[1]=command; wire[2]=956;
+            wire[3]=static_cast<DWORD>(reinterpret_cast<uintptr_t>(owner)); wire[4]=id; wire[5]=flags; wire[6]=WM_APP+50;
+            wire[7]=static_cast<DWORD>(reinterpret_cast<uintptr_t>(icon));
+            wcscpy_s(reinterpret_cast<wchar_t*>(&wire[8]),128,tip);
+            wire[72]=state; wire[73]=NIS_HIDDEN; wire[202]=version;
+            COPYDATASTRUCT data{1,964,wire.data()};
+            return SendMessageW(host,WM_COPYDATA,0,reinterpret_cast<LPARAM>(&data));
+        };
+        const HICON face=LoadIconW(nullptr,IDI_SHIELD);
+        Model m; m.prefs.defaults();
+        check(send(NIM_ADD,7,NIF_MESSAGE|NIF_ICON|NIF_TIP,face,L"First")==TRUE,"icon accepted");
+        check(send(NIM_ADD,8,NIF_MESSAGE|NIF_ICON|NIF_TIP,face,L"Second")==TRUE && readTray(m) && m.tray.size()==2,"icons listed");
+        check(m.tray[0].image && m.tray[0].tip==L"First" && m.tray[0].id==7 && m.tray[0].pid==GetCurrentProcessId(),"icon picture, name and owner");
+        check(send(NIM_MODIFY,7,NIF_TIP,nullptr,L"Renamed")==TRUE && !readTray(m) && m.tray[0].tip==L"Renamed" && m.tray[0].image,"a new name keeps the picture");
+        check(send(NIM_SETVERSION,7,0,nullptr,L"",0,4)==TRUE,"version accepted");
+        readTray(m);
+        check(m.tray[0].version==4,"version stored");
+        placeTray({{m.tray[0].token,RECT{100,20,132,52}}},RECT{40,20,76,52});
+        DWORD query[10]{0x34753423,1,40,0,wire[3],7};
+        COPYDATASTRUCT ask{3,sizeof(query),query};
+        check(SendMessageW(host,WM_COPYDATA,0,reinterpret_cast<LPARAM>(&ask))==MAKELPARAM(100,20),"programs can locate a rail icon");
+        query[5]=8;
+        check(SendMessageW(host,WM_COPYDATA,0,reinterpret_cast<LPARAM>(&ask))==MAKELPARAM(40,20),"a tucked icon is at the arrow");
+        check(send(NIM_MODIFY,8,NIF_STATE,nullptr,L"",NIS_HIDDEN)==TRUE && readTray(m) && m.tray.size()==1,"hidden icon leaves");
+        check(send(NIM_MODIFY,8,NIF_STATE,nullptr,L"",0)==TRUE && readTray(m) && m.tray.size()==2,"hidden icon returns");
+        check(send(NIM_DELETE,8,0,nullptr,L"")==TRUE && readTray(m) && m.tray.size()==1,"icon removed");
+        ask.cbData=6; SendMessageW(host,WM_COPYDATA,0,reinterpret_cast<LPARAM>(&ask));
+        COPYDATASTRUCT torn{1,20,wire.data()}; SendMessageW(host,WM_COPYDATA,0,reinterpret_cast<LPARAM>(&torn));
+        check(IsWindow(host)!=FALSE,"short messages are ignored");
+        DestroyWindow(owner);
+        check(readTray(m) && m.tray.empty(),"icons of a closed program leave");
+        stopTray();
+        check(!IsWindow(host),"tray closes");
+        report<<"PASS notification area protocol"<<std::endl;
+    }
+    auto link=[](const wchar_t* name,const wchar_t* exe,const wchar_t* args,const wchar_t* app) {
+        Target t{name,wstring(L"C:\\Links\\")+name+L".lnk",exe,nullptr,0,Source::Pinned};
+        t.args=args; t.app=app; return t;
+    };
+    auto window=[](const wchar_t* title,const wchar_t* exe,const wchar_t* app) {
+        Target t{title,exe,exe,GetDesktopWindow(),1,Source::Window};
+        t.app=app; if (t.distinct()) t.path=wstring(L"shell:AppsFolder\\")+app; return t;
+    };
+    constexpr wchar_t shellExe[]=L"C:\\Windows\\explorer.exe", web[]=L"C:\\Web\\msedge.exe", host[]=L"C:\\Windows\\System32\\ApplicationFrameHost.exe";
+    Model identity;
+    identity.prefs.defaults();
+    identity.links.pinned={link(L"Files",shellExe,L"",L"Microsoft.Windows.Explorer"),link(L"Logs",L"C:\\Windows\\System32\\cmd.exe",L"/k logs",L""),
+        link(L"Build",L"C:\\Windows\\System32\\cmd.exe",L"/k build",L""),link(L"Edge",web,L"",L"MSEdge")};
+    identity.rebuildPins();
+    check(identity.pins.size()==4,"shortcuts sharing a program stay separate");
+    check(sameApp(identity.pins[0],window(L"Documents",L"C:\\WINDOWS\\Explorer.EXE",L"")),"Explorer pin finds its window");
+    check(sameApp(identity.pins[3],window(L"Page",web,L"MSEdge.UserData.Profile1")),"browser pin finds a profile window");
+    check(!sameApp(identity.pins[3],window(L"Mail",web,L"MSEdge._crx_abc")),"web app is not its browser");
+    check(!sameApp(window(L"Calculator",host,L"Calc!App"),window(L"Settings",host,L"Settings!App")),"Store apps stay separate");
+    auto store=window(L"Calculator",host,L"Calc!App");
+    identity.togglePin(store);
+    check(identity.isPinned(store) && identity.pins.size()==5,"pin a Store app");
+    check(identity.prefs.write(fs::current_path()/L"store-preferences.txt"),"save Store pin");
+    Options reread; reread.read(fs::current_path()/L"store-preferences.txt");
+    check(reread.favorites==identity.prefs.favorites,"Store pin survives a restart");
+    identity.togglePin(store);
+    check(!identity.isPinned(store),"unpin a Store app");
+    report<<"PASS app identity, shared programs and Store pins"<<std::endl;
+    {
+        // No monitor has this handle, so this is the timer used for displays
+        // that cannot report a refresh.
+        VBlank blind;
+        blind.open(nullptr);
+        const double from=clockMs();
+        for (int i=0;i<20;++i) blind.wait();
+        const double spent=clockMs()-from;
+        check(blind.lost() && spent>250 && spent<1500,"fallback clock neither spins nor stalls");
+
+        HWND sink=CreateWindowExW(0,L"STATIC",nullptr,0,0,0,0,0,HWND_MESSAGE,nullptr,GetModuleHandleW(nullptr),nullptr);
+        check(sink!=nullptr,"clock test window");
+        const POINT origin{};
+        Pacer pacer;
+        pacer.follow(MonitorFromPoint(origin,MONITOR_DEFAULTTOPRIMARY),false);
+        pacer.start(sink,wmFrame);
+        auto count=[&](double ms,bool answer) {
+            int seen=0;
+            MSG msg{};
+            for (const double until=clockMs()+ms;clockMs()<until;Sleep(1))
+                while (PeekMessageW(&msg,sink,wmFrame,wmFrame,PM_REMOVE)) { ++seen; if (answer) pacer.handled(); }
+            return seen;
+        };
+        check(count(100,true)==0,"no ticks before motion");
+        pacer.run();
+        check(count(400,true)>5,"ticks while moving");
+        check(count(200,false)<=1,"an unanswered tick is not repeated");
+        pacer.rest(); pacer.handled();
+        count(50,true);
+        check(count(150,true)==0,"no ticks at rest");
+        pacer.run();
+        const double closing=clockMs();
+        pacer.stop();
+        check(clockMs()-closing<1000,"clock stops promptly");
+        DestroyWindow(sink);
+        report<<"PASS animation clock cadence, coalescing, rest and shutdown"<<std::endl;
+    }
+    {
+        check(webLink(L" youtu.be/abc ")==L"https://youtu.be/abc" && webLink(L"HTTP://example.com")==L"http://example.com","links are completed");
+        for (auto bad:{L"",L"hello",L"file:///C:/a.exe",L"javascript:alert(1)",L"https://",L"https://a b.com",L"C:\\a.exe",L"https://good.com@evil"}) check(webLink(bad).empty(),"other text is refused");
+        Options none; none.defaults(); none.stations.clear();
+        check(none.write(fs::current_path()/L"no-links.txt"),"save an empty list");
+        Options again; again.read(fs::current_path()/L"no-links.txt");
+        check(again.stations.empty(),"an emptied list stays empty");
+        std::filesystem::remove(L"old.txt");
+        std::ofstream old(L"old.txt",std::ios::binary);
+        const wstring before=L"12Bar Blood 1\nS 4002 110\n";
+        old.write(reinterpret_cast<const char*>(before.data()),static_cast<std::streamsize>(before.size()*2)); old.close();
+        again.read(fs::current_path()/L"old.txt");
+        check(again.stations.size()==1 && again[K_SCALE]==110,"older settings keep the built-in link");
+        report<<"PASS saved links"<<std::endl;
+    }
+    {
+        check(parseVersion(L"v0.1.0")==std::array{0,1,0} && parseVersion(L"12.30.4")==std::array{12,30,4} && *parseVersion(L"v0.10.0")>*parseVersion(L"v0.9.9"),"versions compare by number");
+        for (auto bad:{L"",L"v",L"v1.2",L"v1.2.3.4",L"v1.2.3-beta",L"1..3",L"v1.2.",L"v9999999.0.0"}) check(!parseVersion(bad),"other tags are refused");
+        const wstring sum(64,L'A');
+        auto listing=[&](wstring host,wstring digest,wstring second) {
+            auto asset=[&](wstring name){return L"{\"name\":\""+name+L"\",\"size\":9,\"digest\":\""+digest+L"\",\"browser_download_url\":\""+host+name+L"\"}";};
+            return L"{\"tag_name\":\"v1.2.3\",\"assets\":["+asset(L"12Bar-Blood.exe")+L","+asset(second)+L"]}";
+        };
+        const wstring home=L"https://github.com/ryanspice/12Bar/releases/download/v1.2.3/";
+        const auto good=readRelease(listing(home,L"sha256:"+sum,L"twelve.dll"));
+        check(good && good->version==std::array{1,2,3} && good->program.size==9 && good->library.sha256==wstring(64,L'a'),"a complete release is read");
+        check(!readRelease(listing(L"https://example.com/",L"sha256:"+sum,L"twelve.dll")) && !readRelease(listing(home,L"",L"twelve.dll")) &&
+            !readRelease(listing(home,L"sha256:"+sum,L"notes.txt")) && !readRelease(L"{}") && !readRelease(L"<html>"),"partial, unsigned or foreign releases are refused");
+        const auto root=fs::current_path()/L"swap", staged=root/L"update";
+        fs::create_directories(staged);
+        auto put=[](const fs::path& p,const char* text){ std::ofstream(p,std::ios::trunc)<<text; };
+        auto get=[](const fs::path& p){ std::string s; std::ifstream(p)>>s; return s; };
+        put(root/L"a.dll","old"); put(root/L"b.exe","old"); put(staged/L"a.dll","new");
+        const vector<std::pair<wstring,wstring>> names{{L"a.dll",L"a.dll"},{L"n.exe",L"b.exe"}};
+        check(!swapFiles(staged,root,names) && get(root/L"a.dll")=="old","a missing file changes nothing");
+        put(staged/L"n.exe","new");
+        {
+            // Held without delete sharing, so the second file cannot be moved.
+            const HANDLE held=CreateFileW((root/L"b.exe").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+            const bool swapped=swapFiles(staged,root,names);
+            CloseHandle(held);
+            check(!swapped && get(root/L"a.dll")=="old" && get(root/L"b.exe")=="old","a blocked update is undone");
+        }
+        put(staged/L"a.dll","new");
+        check(swapFiles(staged,root,names) && get(root/L"a.dll")=="new" && get(root/L"b.exe")=="new" && get(root/L"b.exe.old")=="old","update replaces both files");
+        report<<"PASS update versions, release checks and file replacement"<<std::endl;
+    }
+    Options recovery;
+    std::ofstream("invalid-preferences.txt",std::ios::binary)<<"corrupt";
+    recovery.read(fs::current_path()/L"invalid-preferences.txt");
+    check(recovery[K_SCALE]==100 && !recovery[K_RESERVE],"bad preferences recovery");
+    report<<"PASS "<<frames<<" rendered rails, "<<hits<<" physical hit points, "<<panels<<" panel layouts"<<std::endl;
+    report<<"PASS search, pin, unpin, native settings round trip and corrupt-file recovery"<<std::endl;
+    std::ofstream("pass.txt")<<"OK\n";
+    return 0;
+}

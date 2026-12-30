@@ -1,0 +1,8 @@
+.ai/
+.env*
+*.obj
+*.exe
+*.dll
+*.lib
+*.zip
+build/
