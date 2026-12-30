@@ -14,6 +14,21 @@ The layout, hit testing, menu state and search ranking are written in [Blood](ht
 
 Right-click the bar for settings, updates and Quit. **Start with Windows** and **Hide Windows taskbar** are under Settings > Desktop.
 
+## Panels
+
+- **Center icon**: ask about the app in front, or launch something. See below.
+- **Sound**: the PC's volume and one slider for every app that can make a sound. Click an app's icon to mute it.
+- **Network**: Ethernet adapters and Wi-Fi networks. Saved and open networks connect from the list. For a new network with a password, Windows' own window opens.
+- **Tray icons**: a small window that a program opens from its tray icon is moved under that icon, below the bar.
+
+### The center panel
+
+**Instant** uses the [Codex CLI](https://github.com/openai/codex) you already have installed and signed in, and its usage counts toward that account. 12Bar runs it with its tools, plugins and MCP servers turned off. An answer can suggest up to three steps, such as snapping the window or opening an app. A step runs only when you click it.
+
+The line under the window's name says what the next question takes along: the app's name, the window title and any selected text. The eye button turns that off. Password fields are never read. The conversation stays in memory until you clear it or close 12Bar.
+
+**Dot** and **Together** need a caller script and stay off without one. To set it, quit 12Bar and add a line `D C:\path\to\run_dot.py` to `shell-v1.txt` in the settings folder. 12Bar runs `<script folder>\.venv\Scripts\python.exe run_dot.py --cortana-id <uuid>`, writes the message to its input and expects `{"id", "state": "reply", "reply"}` back. A message is sent once and never repeated. Together has Instant draft, Dot check and Instant finish, with a click before each step.
+
 ## Updates
 
 12Bar asks GitHub for the newest release shortly after it starts and every six hours. It downloads a new version, checks it against the SHA-256 that GitHub lists, and starts it once out of sight to make sure it runs. It then restarts into the new version when you have been away for three minutes. To do it sooner, right-click the bar and choose **Restart to update**.
@@ -23,6 +38,7 @@ You can turn this off with **Settings > Desktop > Automatic updates** and still 
 ## What it contacts
 
 - GitHub, for updates.
+- OpenAI, through your Codex CLI, when you send a question from the center panel. Opening the panel also starts Codex, which signs in and lists its models.
 - YouTube, for the title of a YouTube link you add to the media list.
 
 Settings stay in `%LOCALAPPDATA%\12Bar Blood`.

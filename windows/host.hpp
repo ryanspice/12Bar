@@ -45,7 +45,7 @@ inline constexpr wchar_t appTitle[] = L"12Bar Blood";
 inline constexpr wchar_t mainClass[] = L"12Bar.Blood.Surface.v1";
 inline constexpr wchar_t profileClass[] = L"12Bar.Blood.Flyout.v1";
 inline constexpr wchar_t settingsClass[] = L"12Bar.Blood.Settings.v1";
-inline constexpr UINT wmTray=WM_APP+1, wmForeground=WM_APP+2, wmRefresh=WM_APP+3, wmMedia=WM_APP+4, wmFiles=WM_APP+5, wmAvatar=WM_APP+6, wmBar=WM_APP+7, wmOpen=WM_APP+8, wmFrame=WM_APP+9, wmIcons=WM_APP+10, wmDevices=WM_APP+11, wmWindows=WM_APP+12, wmBackdrop=WM_APP+13, wmTrayIcons=WM_APP+14, wmTitles=WM_APP+15, wmUpdate=WM_APP+16, wmDetails=WM_APP+17;
+inline constexpr UINT wmTray=WM_APP+1, wmForeground=WM_APP+2, wmRefresh=WM_APP+3, wmMedia=WM_APP+4, wmFiles=WM_APP+5, wmAvatar=WM_APP+6, wmBar=WM_APP+7, wmOpen=WM_APP+8, wmFrame=WM_APP+9, wmIcons=WM_APP+10, wmDevices=WM_APP+11, wmWindows=WM_APP+12, wmBackdrop=WM_APP+13, wmTrayIcons=WM_APP+14, wmTitles=WM_APP+15, wmUpdate=WM_APP+16, wmDetails=WM_APP+17, wmAsk=WM_APP+18, wmSelection=WM_APP+19;
 inline constexpr int settingsWidth=776, settingsHeight=716;
 
 struct Scene {
@@ -81,6 +81,7 @@ struct Options {
     // A channel's live link follows restarts. A stream's own video ID dies with it.
     vector<Station> stations{{L"https://www.youtube.com/@Meisio/live",L"World of Warcraft"}};
     size_t station{};  // the selected one
+    wstring dot;       // Dot's caller script. Without one, only Instant answers.
     int operator[](int id) const { return values.at(id-K_OPTION); }
     void set(int id, int v, int op=0, int delta=0) {
         values.at(id-K_OPTION)=tb_setting(id,v,op,delta);
@@ -173,7 +174,32 @@ struct NetworkInfo {
     bool operator==(const NetworkInfo&) const = default;
 };
 
+// A step the person can approve with one click. Only these exist.
+struct Step {
+    enum Kind { None, NewWindow, Left, Right, Maximize, Minimize, Close, Switch, Open, Check, Finish } kind{};
+    wstring name;  // the window or program for Switch and Open
+    bool operator==(const Step&) const = default;
+};
+struct Turn {
+    int who{};            // 0 the person, 1 Instant, 2 Dot, 3 a note from 12Bar
+    wstring text;
+};
+// The center panel's conversation. It lives in memory only.
+struct Chat {
+    vector<Turn> turns;
+    vector<Step> steps;
+    Target subject;       // the window in front when the panel opened
+    wstring app, selection, model;
+    wstring question, draft, check;  // a Together round
+    int mode{};           // Instant, Dot, Together
+    int stage{};          // of a Together round: 1 drafting, 2 checking, 3 finishing
+    bool share{true}, asking{}, copied{};
+    float scroll{};       // from the newest line up
+    double since{};       // when the running request began
+};
+
 struct Model {
+    Chat chat;
     Options prefs;
     Flow flow{};
     Target active;
@@ -242,7 +268,7 @@ std::optional<vector<Target>> takeWindows();
 void serviceRequest(int kind);
 bool receiveUpdate(UINT msg,Model& model);
 void stopServices();
-enum MenuCommand { MenuPin=6001, MenuShow, MenuMinimize, MenuMaximize, MenuNew, MenuClose, MenuFolder, MenuLinks, MenuUpdate, MenuLeave, MenuIcon=6100 };
+enum MenuCommand { MenuPin=6001, MenuShow, MenuMinimize, MenuMaximize, MenuNew, MenuClose, MenuFolder, MenuLinks, MenuUpdate, MenuLeave, MenuLeft, MenuRight, MenuIcon=6100 };
 wstring label(int id);
 wstring glyph(int id);
 bool isSlider(int id);

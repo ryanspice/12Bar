@@ -31,6 +31,9 @@ const MenuNode* showMenu(HWND parent,const Model& model,const vector<MenuNode>& 
 inline constexpr float searchInset=14.f, searchSize=15.f;
 float searchScroll(const Model& model,float fieldWidth);
 float measureText(const Model& model,const wstring& text,float size);
+int chatHeight(const Model& model);  // of the whole conversation, at its painted width
+wstring stepLabel(const Step& step,const Model& model);
+int panelTotal(const Model& model);  // what tb_panel wants to know about the open panel
 
 struct Backdrop { UINT width{},height{}; vector<BYTE> pixels; };
 Backdrop readBackdrop(const RECT& monitor,bool dark);

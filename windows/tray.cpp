@@ -1,4 +1,5 @@
 #include "tray.hpp"
+#include "features.hpp"
 #include <atomic>
 #include <cwctype>
 #include <future>
@@ -375,7 +376,7 @@ int checkTray() {
     out<<"display slot "<<(model.dimmer?"Dimmer":"Windows")<<"\n";
     model.flow.panel=K_TRAY;
     for (size_t i=0;i<bar.count;++i) model.flow.page+=bar.tiles[i].id>=K_ICON;
-    fly.popup(model.flow,1920,800,1800,static_cast<int>(model.tray.size()));
+    fly.popup(model.flow,1920,800,1800,panelTotal(model));
     Surface proof;
     paintFixture(proof,bar,&fly,model,1920,fly.tiles[0].h+84,1.);
     proof.save(L"tray-check.png");

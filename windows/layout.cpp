@@ -1,6 +1,7 @@
 #include "bench.hpp"
 #include "shell.hpp"
 #include "update.hpp"
+#include "ask.hpp"
 
 static void registerWindow(const wchar_t* name) {
     WNDCLASSEXW cls{sizeof(cls)};
@@ -117,6 +118,7 @@ void DesktopBar::dispose() {
     stopUpdates();
     stopServices();
     stopDetails();
+    stopAsk();
 }
 
 void DesktopBar::trayIcon() {
@@ -333,7 +335,7 @@ void DesktopBar::positionEdit() {
     // It sits behind the painted field, just outside this window, so input
     // methods still open beside the text.
     // The media panel's field is the control itself, inside its painted frame.
-    const bool link=model.flow.panel==K_MEDIA;
+    const bool link=model.flow.panel==K_MEDIA || model.flow.panel==K_ANCHOR;
     const double unit=link?panelScale:scale;
     const auto* field=link?fly.scene.find(K_EDIT):model.flow.panel==K_SEARCH?bar.scene.find(K_EDIT):nullptr;
     if (!field) { if (editVisible) ShowWindow(edit,SW_HIDE); editVisible=false; return; }
@@ -366,8 +368,7 @@ void DesktopBar::layoutFlyout(bool activate) {
     if (target) anchor=px(target->x+target->w/2,scale);
     if (const auto* close=searching?bar.scene.find(K_DISMISS):nullptr; close && target) anchor=px((target->x+close->x+close->w)/2,scale);
     if (tucked) model.flow.page=railIcons();
-    fly.scene.popup(model.flow,width,budget,dip(anchor,panelScale),static_cast<int>(tucked?model.tray.size():model.flow.panel==K_MEDIA?model.prefs.stations.size():
-        model.flow.panel==K_SOUND?model.sounds.size():model.flow.panel==K_NETWORK?static_cast<size_t>(model.network.count()):model.results.size()));
+    fly.scene.popup(model.flow,width,budget,dip(anchor,panelScale),panelTotal(model));
     if (!fly.scene.count) {
         tb_event(&model.flow,1,K_DISMISS,0);
         ShowWindow(fly.handle,SW_HIDE);
@@ -444,8 +445,10 @@ void DesktopBar::syncPanel(bool activate) {
         SetWindowTextW(edit,L"");
         changingText=false;
         const bool link=model.flow.panel==K_MEDIA;
-        SendMessageW(edit,EM_SETLIMITTEXT,link?1100:256,0);
-        SendMessageW(edit,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(link?L"Paste a link to add":L"Search apps, windows and files"));
+        const bool talk=model.flow.panel==K_ANCHOR;
+        SendMessageW(edit,EM_SETLIMITTEXT,talk?askLimit:link?1100:256,0);
+        const auto cue=talk?(model.chat.app.empty()?L"Ask anything":L"Ask about "+model.chat.app):wstring(link?L"Paste a link to add":L"Search apps, windows and files");
+        SendMessageW(edit,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str()));
         model.linkNote.clear();
         model.listed=0;
         watchDetails(bar.handle,model.flow.panel==K_SOUND || model.flow.panel==K_NETWORK?model.flow.panel:0);

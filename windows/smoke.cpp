@@ -135,6 +135,31 @@ void DesktopBar::smokeTest() {
         check(bar.scene.find(K_ANCHOR) && !bar.scene.find(K_EDIT) && bar.scene.find(K_SEARCH) && bar.scene.find(K_SEARCH)->w<=42,"search collapses to its icon");
         press(bar,K_ANCHOR);
         check(model.flow.panel==K_ANCHOR && IsWindowVisible(fly.handle),"launcher opens from center");
+        {
+            check(IsWindowVisible(edit) && fly.scene.find(K_SEND) && fly.scene.find(K_START) && fly.scene.find(K_WINDOWS),"center panel has its field and shortcuts");
+            const int low=fly.scene.tiles[0].h;
+            press(fly,K_SEND);
+            check(model.chat.turns.empty(),"an empty question is not sent");
+            SetWindowTextW(edit,L"How do I line these up?");
+            press(fly,K_SEND);
+            check(model.chat.asking && model.chat.turns.size()==2 && model.query.empty() && fly.scene.tiles[0].h>low,"a question joins the conversation");
+            model.chat.asking=false;
+            model.chat.turns.back().text=L"Snap one to each side.";
+            model.chat.steps={{Step::Check,{}}};
+            layoutFlyout(false);
+            check(fly.scene.find(K_STEP) && fly.scene.find(K_COPY),"suggested steps are offered");
+            fly.surface.save(L"native-center.png");
+            press(fly,K_COPY);
+            check(model.chat.copied,"copy the last answer");
+            press(fly,K_MODE+1);
+            check(model.chat.mode==0 && model.chat.turns.back().who==3,"Dot explains itself until it is set up");
+            const bool shared=model.chat.share;
+            press(fly,K_SHARE);
+            check(model.chat.share!=shared && model.flow.panel==K_ANCHOR,"sharing can be turned off");
+            press(fly,K_SHARE);
+            press(fly,K_CLEAR);
+            check(model.chat.turns.empty() && model.chat.steps.empty() && fly.scene.tiles[0].h==low,"clearing empties the panel");
+        }
         SendMessageW(fly.handle,WM_KEYDOWN,VK_TAB,0);
         check(fly.key!=0,"keyboard navigation");
         press(bar,K_PROFILE);

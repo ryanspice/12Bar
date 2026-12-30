@@ -192,9 +192,11 @@ void DesktopBar::dispatch(int id,int count) {
     const int old=model.flow.panel;
     if (auto tile=bar.scene.find(id)) popupAnchor=px(tile->x+tile->w/2,scale);
     else popupAnchor=(area.right-area.left)/2;
+    if (id==K_ANCHOR && old!=K_ANCHOR) openChat();
     int action=tb_event(&model.flow,1,id,count);
     if (id==K_HIDE || id==K_REVEAL) geometry();
     // Resolve the typed query and clicked target before tearing down the old list.
+    if (action>=K_SHARE && action<K_DO+10) { chatAction(action); if (old==model.flow.panel) layoutFlyout(false); return; }
     if (action==K_ADD) addStation();
     else if (action>=K_REMOVE && action<K_REMOVE+100) removeStation(static_cast<size_t>(action-K_REMOVE));
     else if (action>=K_STATION && action<K_REMOVE) playStation(static_cast<size_t>(action-K_STATION));
@@ -343,31 +345,14 @@ void DesktopBar::context(NativeWindow& window,int id,POINT at) {
         return;
     }
     dispatch(K_DISMISS);
-    bool ok=false;
-    switch (result) {
-        case MenuShow: ok=launchTarget(t,false); break;
-        case MenuMinimize: ok=toggleWindow(t,true); break;
-        case MenuMaximize: ok=t.live() && ShowWindowAsync(t.hwnd,IsZoomed(t.hwnd)?SW_RESTORE:SW_MAXIMIZE); break;
-        case MenuClose: ok=t.live() && PostMessageW(t.hwnd,WM_CLOSE,0,0); break;
-        case MenuFolder:
-            if (!t.path.empty()) ok=openLocation(fs::path(t.path).parent_path().wstring());
-            break;
-        case MenuNew: {
-            auto file=lower(fs::path(t.exe).filename().wstring());
-            if (file==L"explorer.exe") ok=sendShortcut('E');
-            else if (file==L"firefox.exe") ok=openLocation(t.exe,L"-new-window about:blank");
-            else if (file==L"code.exe" || file==L"chrome.exe" || file==L"msedge.exe") ok=openLocation(t.exe,L"--new-window");
-            break;
-        }
-    }
-    if (!ok) notice(L"The selected app is no longer available.");
+    if (!perform(t,result)) notice(L"The selected app is no longer available.");
 }
 
 void DesktopBar::onSearch() {
     if (changingText) return;
-    if (model.flow.panel==K_MEDIA) {
-        wchar_t link[1101]{};
-        GetWindowTextW(edit,link,1101);
+    if (model.flow.panel==K_MEDIA || model.flow.panel==K_ANCHOR) {
+        wchar_t link[1801]{};
+        GetWindowTextW(edit,link,1801);
         model.query=link;
         model.linkNote.clear();
         fly.key=0;
@@ -589,6 +574,7 @@ bool DesktopBar::keyboard(NativeWindow& window,WPARAM key) {
     if (key==VK_RETURN || (key==VK_SPACE && GetFocus()!=edit)) {
         if (window.key) dispatch(window.key);
         else if (GetFocus()==edit && model.flow.panel==K_MEDIA) dispatch(K_ADD);
+        else if (GetFocus()==edit && model.flow.panel==K_ANCHOR && !model.chat.asking) dispatch(K_SEND);
         return true;
     }
     if (key==VK_APPS && window.key) {

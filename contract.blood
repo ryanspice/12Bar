@@ -11,6 +11,7 @@ pub const DIVIDER: i32 = -6
 pub const HEADING: i32 = -7
 pub const EMPTY: i32 = -8
 pub const METER: i32 = -9
+pub const CHAT: i32 = -10
 pub const SEARCH: i32 = 1
 pub const ANCHOR: i32 = 2
 pub const TITLE: i32 = 3
@@ -96,6 +97,13 @@ pub const MIX: i32 = 4400
 pub const LINE: i32 = 4500
 pub const WIFI: i32 = 4600
 pub const FOLD: i32 = 4700
+pub const SHARE: i32 = 4800
+pub const SEND: i32 = 4801
+pub const COPY: i32 = 4802
+pub const CLEAR: i32 = 4803
+pub const MODE: i32 = 4810
+pub const STEP: i32 = 4820
+pub const DO: i32 = 4830
 
 @repr(C, nopad) @derive(Copy)
 pub struct Element {

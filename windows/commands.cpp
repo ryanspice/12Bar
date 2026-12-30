@@ -37,6 +37,19 @@ wstring label(int id) {
     case K_AUDIO: return L"Output and sound settings";
     case K_NETSETTINGS: return L"Network settings";
     case K_LOCATION: return L"Turn on location to list Wi-Fi";
+    case K_SEND: return L"Send";
+    case K_SHARE: return L"What the panel shares";
+    case K_COPY: return L"Copy the last answer";
+    case K_CLEAR: return L"Clear the conversation";
+    case K_MODE: return L"Instant";
+    case K_MODE+1: return L"Dot";
+    case K_MODE+2: return L"Together";
+    case K_DO: return L"New window";
+    case K_DO+1: return L"Snap to the left";
+    case K_DO+2: return L"Snap to the right";
+    case K_DO+3: return L"Maximize";
+    case K_DO+4: return L"Minimize";
+    case K_DO+5: return L"Close window";
     case K_FOLD: return L"Ethernet";
     case K_FOLD+1: return L"Wi-Fi";
     case K_VOLUME: return L"Volume";
@@ -99,6 +112,15 @@ wstring glyph(int id) {
     case K_SOUND: case K_VOLUME: return L"\uE767";
     case K_DISPLAY: case K_PAGE_SHELL: return L"\uE7F4";
     case K_OSSETTINGS: case K_NETSETTINGS: case K_AUDIO: return L"\uE713";
+    case K_SEND: return L"\uE724";
+    case K_COPY: return L"\uE8C8";
+    case K_CLEAR: return L"\uE74D";
+    case K_DO: return L"\uE78B";
+    case K_DO+1: return L"\uE90C";
+    case K_DO+2: return L"\uE90D";
+    case K_DO+3: return L"\uE922";
+    case K_DO+4: return L"\uE921";
+    case K_DO+5: return L"\uE8BB";
     case K_LOCATION: return L"\uE707";
     case K_FOLD: return L"\uE839";
     case K_FOLD+1: return L"\uE701";
@@ -139,7 +161,7 @@ wstring Model::value(int id) const {
 wstring Model::describe(int id) const {
     if (auto t=railIcon(id)) return t->tip;
     if (auto t=target(id)) {
-        if (id==K_ANCHOR) return L"Start  ·  Hold here to see all windows";
+        if (id==K_ANCHOR) return L"Ask about this app  ·  Hold here to see all windows";
         if (id==K_TITLE) return (away?L"Bring back  ·  ":L"Minimize  ·  ")+t->title;
         return t->title;
     }
@@ -151,7 +173,7 @@ wstring Model::describe(int id) const {
     case K_NETWORK: return link.kind==Link::None?L"Not connected":link.kind==Link::Other?L"Connected":
         (link.kind==Link::Wifi?L"Wi-Fi":L"Ethernet")+(link.name.empty() || link.name==L"Ethernet"?wstring():L"  ·  "+link.name)+(link.online?L"":L"  ·  No internet");
     case K_PROFILE: return user;
-    case K_ANCHOR: return L"Launcher  ·  Hold here to see all windows";
+    case K_ANCHOR: return L"Ask or launch  ·  Hold here to see all windows";
     case K_TRAY: return L"Tray icons and quick settings";
     default: return label(id);
     }

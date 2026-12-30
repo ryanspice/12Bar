@@ -61,6 +61,16 @@ struct DesktopBar {
     DWORD joinAt{};
     void changeVolume(int id,int level,bool muted);
     void joinNetwork(size_t index);
+    void openChat();
+    void sendChat();
+    void ask(int via,const wstring& text,bool alone);
+    void askNews();
+    void runStep(const Step& step);
+    void chatAction(int id);
+    void scrollChat(int amount);
+    bool perform(const Target& t,int command);
+    bool thinking() const { return model.chat.asking && model.flow.panel==K_ANCHOR && !model.reduced; }
+    double thoughtAt{};
     std::ofstream log;
     int smokeStage{}, failed{};
     Bench* bench{};  // set only by --bench, which also sets smoke

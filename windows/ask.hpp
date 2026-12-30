@@ -1,0 +1,38 @@
+#pragma once
+#include "host.hpp"
+
+// The center panel's two correspondents. Instant is the person's own Codex CLI
+// with every tool turned off. Dot is one message through a caller script named
+// in the settings file. Nothing is sent before the person presses Send.
+struct AskJob {
+    int via{};                 // K_MODE is Instant, K_MODE+1 is Dot
+    wstring text;
+    bool alone{};              // without the conversation so far
+    vector<std::pair<wstring,wstring>> earlier;  // question and answer, for a restarted Codex
+    wstring caller;            // Dot's script
+};
+struct AskNews {
+    enum State { Writing, Done, Failed } state{};
+    wstring text;              // the whole answer so far, or what went wrong
+    wstring model;
+};
+void warmAsk(HWND window);     // starts Codex so the first answer is quick. Uses no allowance.
+bool startAsk(HWND window,AskJob job);  // answers with wmAsk. False while one is running.
+void cancelAsk();
+void forgetAsk();              // drops the conversation Codex holds
+std::optional<AskNews> takeAsk();
+void stopAsk();
+bool codexInstalled();
+int checkAsk(const wstring& dotCaller);  // --ask-check, one short question without the bar
+
+// What the app in front shares. Text comes later, because the app may be slow.
+void readSelection(HWND window,const Target& app,int graceMs=160);  // answers with wmSelection
+std::optional<wstring> takeSelection();
+
+// Splits the closing block of suggestions from an answer. Unknown lines are dropped.
+wstring splitSteps(const wstring& answer,vector<Step>& steps);
+wstring askMessage(const wstring& question,const wstring& app,const wstring& title,const wstring& selection);
+wstring checkMessage(const wstring& question,const wstring& draft);
+wstring finishMessage(const wstring& question,const wstring& draft,const wstring& check);
+inline constexpr size_t askLimit=1800, dotLimit=4000;
+wstring excerpt(const wstring& text,size_t limit);

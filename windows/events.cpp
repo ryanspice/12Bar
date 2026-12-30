@@ -1,6 +1,7 @@
 #include "bench.hpp"
 #include "shell.hpp"
 #include "update.hpp"
+#include "ask.hpp"
 
 static HWND subscriber{};
 void CALLBACK foregroundChanged(HWINEVENTHOOK,DWORD,HWND hwnd,LONG,LONG,DWORD,DWORD) {
@@ -147,9 +148,10 @@ void DesktopBar::frame() {
         SetWindowPos(fly.handle,nullptr,rc.left,flyTop-static_cast<int>(std::lround((1.f-t)*px(12,panelScale))),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         if (t>=1.f || !model.flow.panel) fadeAt=0;
     }
+    if (thinking() && now-thoughtAt>=33) { thoughtAt=now; flyLate=true; }
     if (std::exchange(flyLate,false) && model.flow.panel) draw(fly);
     if (!IsRectEmpty(&stale)) { const RECT box=stale; draw(bar,&box); }
-    if (!moving() && !dwelling()) pacer.rest();
+    if (!moving() && !dwelling() && !thinking()) pacer.rest();
 }
 
 // Nothing needs the quick heartbeat unless the pointer or a panel is involved.
@@ -211,6 +213,7 @@ void DesktopBar::tick() {
     if (popup.hook && (popup.window?!IsWindowVisible(popup.window):due(now,popup.until))) releasePopup();
     if (!model.joining.empty() && due(now,joinAt+15000)) { model.joining.clear(); if (model.flow.panel==K_NETWORK) draw(fly); }
     point(now);
+    if (thinking()) pacer.run();
     if (dwelling()) pacer.run();
     pulse();
 }
@@ -368,6 +371,13 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if (changed) { save(); draw(bar); if (model.flow.panel) draw(fly); }
         return 0;
     }
+    case wmAsk: if (main) askNews(); return 0;
+    case wmSelection:
+        if (auto text=main?takeSelection():std::nullopt) {
+            model.chat.selection=std::move(*text);
+            if (model.flow.panel==K_ANCHOR) draw(fly);
+        }
+        return 0;
     case wmDetails:
         if (!main) return 0;
         // Rows hold still while one of them is being used.
@@ -520,6 +530,7 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         ScreenToClient(hwnd,&p);
         int id=window.pick(p);
         if (prefs && isSlider(id)) choose(id,amount);
+        else if (hwnd==fly.handle && model.flow.panel==K_ANCHOR) scrollChat(amount);
         else if (id>=K_SPEAKER && id<K_LINE) {
             const auto i=static_cast<size_t>((id-K_SPEAKER)%100);
             if (i<model.sounds.size()) changeVolume(K_MIX+static_cast<int>(i),model.sounds[i].level+amount*2,model.sounds[i].muted);

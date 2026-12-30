@@ -79,25 +79,61 @@ priv fn profile_panel(mut out: [Element], mut n: u64, w: i32) -> i32 {
     320
 }
 
-// A compass of common destinations surrounding the system Start shortcut.
-priv fn compass(mut out: [Element], mut n: u64, w: i32) -> i32 {
-    let tile = (w-40)/3
+// What the center icon can do, about the app it shows. The host sends the height
+// its conversation wants in tens. The last digit is the number of suggested
+// steps, plus 5 when there is a window to act on.
+priv fn center_panel(mut out: [Element], mut n: u64, w: i32, h: i32, total: i32) -> i32 {
+    let digit = total%10
+    let window = digit >= 5
+    add(mut out, mut n, box_at(HEADING, 12, 10, w-72, 46, ANCHOR))
+    add(mut out, mut n, box_at(SHARE, w-52, 13, 40, 40, 0))
+    let y: i32 = 62
+    if window {
+        let cell = (w-24)/6
+        for j in 0..6 {
+            let i = j.to_i32()
+            add(mut out, mut n, box_at(DO+i, 12+i*cell, y, cell, 36, i))
+        }
+        y += 42
+    }
+    // Field, modes and shortcuts below take 142.
+    let steps = std.num.clamp(digit%5, 0, std.num.max(0, (h-y-142)/44))
+    let talk = std.num.clamp(total/10, 0, std.num.max(0, h-y-150-steps*44))
+    if talk >= 24 {
+        row(mut out, mut n, CHAT, y, w, talk, 0)
+        y += talk+8
+    }
+    for j in 0..steps.to_u64() { row(mut out, mut n, STEP+j.to_i32(), y+j.to_i32()*44, w, 40, j.to_i32()) }
+    y += steps*44
+    add(mut out, mut n, box_at(EDIT, 12, y, w-70, 40, 0))
+    add(mut out, mut n, box_at(SEND, w-50, y, 38, 40, 0))
+    let chip = std.num.min(100, (w-24-80)/3)
+    for j in 0..3 {
+        let i = j.to_i32()
+        add(mut out, mut n, box_at(MODE+i, 12+i*chip, y+46, chip-4, 32, i))
+    }
+    if talk >= 24 {
+        add(mut out, mut n, box_at(COPY, w-86, y+46, 36, 32, 0))
+        add(mut out, mut n, box_at(CLEAR, w-48, y+46, 36, 32, 0))
+    }
+    row(mut out, mut n, DIVIDER, y+85, w, 1, 0)
+    let cell = (w-24)/9
     for j in 0..9 {
         let i = j.to_i32()
         let id = match i {
-            0 => PINS
+            0 => START
             1 => WINDOWS
-            2 => TASKVIEW
+            2 => PINS
             3 => SEARCH
-            4 => START
+            4 => TASKVIEW
             5 => EXPLORER
             6 => DESKTOP
             7 => MEDIA
             _ => SETTINGS
         }
-        add(mut out, mut n, box_at(id, 12+(i%3)*(tile+8), 12+(i/3)*88, tile, 80, 1))
+        add(mut out, mut n, box_at(id, 12+i*cell, y+91, cell, 42, 2))
     }
-    280
+    y+141
 }
 
 // Windows' player and volume stay on top. Below them a field takes new links,
@@ -258,12 +294,13 @@ pub fn panel(mut out: [Element], states: [Flow], width: i32, height: i32, anchor
         WINDOWS => 424
         PINS => 424
         PROFILE => 300
+        ANCHOR => 440
         MEDIA | SOUND | NETWORK => 376
         _ => 368
     }
     let w = if f.panel == SETTINGS { width } else { std.num.min(width-16, target) }
     let h = match f.panel {
-        ANCHOR => compass(mut out, mut n, w)
+        ANCHOR => center_panel(mut out, mut n, w, height, total)
         PROFILE => profile_panel(mut out, mut n, w)
         TRAY => quick(mut out, mut n, f.page, w, height, total)
         MEDIA => transport(mut out, mut n, f.page, w, height, total)

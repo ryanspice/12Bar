@@ -41,5 +41,7 @@ public:
     void control(const Tile& e,int kind);
     void settings(const Tile& e);
     void slider(const Tile& e);
+    void chat(const Tile& e);
+    void chatHeading(Rect r);
     void accentButton(Rect r,bool on);
 };

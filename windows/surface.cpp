@@ -190,6 +190,65 @@ float measureText(const Model& m,const wstring& text,float size) {
     return std::ceil(metrics.widthIncludingTrailingWhitespace);
 }
 
+// Wrapped text for the conversation. The rest of the bar keeps to one line.
+static ComPtr<IDWriteTextLayout> paragraph(const Model& m,const wstring& text,float width,float size) {
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dw->CreateTextLayout(text.c_str(),static_cast<UINT32>(text.size()),format(m.prefs[K_FONT],size,false),std::max(width,20.f),100000,&layout))) return nullptr;
+    layout->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK);
+    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    const DWRITE_TRIMMING none{DWRITE_TRIMMING_GRANULARITY_NONE,0,0};
+    layout->SetTrimming(&none,nullptr);
+    layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,size*1.42f,size*1.1f);
+    return layout;
+}
+static DWRITE_TEXT_METRICS extent(IDWriteTextLayout* layout) {
+    DWRITE_TEXT_METRICS metrics{};
+    if (layout) layout->GetMetrics(&metrics);
+    return metrics;
+}
+static constexpr float chatWidth=416, chatSize=14;
+// Visits every turn with its text and where it starts. Returns the full height.
+static float eachTurn(const Model& m,float width,const auto& visit) {
+    float y=2;
+    for (const auto& t:m.chat.turns) {
+        const auto body=paragraph(m,t.text.empty()?L"…":t.text,t.who==0?width*.78f-24:width-8,t.who==3?13.f:chatSize);
+        const auto size=extent(body.Get());
+        const float head=t.who==1 || t.who==2?18.f:0.f, pad=t.who==0?7.f:0.f;
+        visit(t,body.Get(),y,head,size);
+        y+=head+size.height+2*pad+10;
+    }
+    return m.chat.turns.empty()?0:y-6;
+}
+int chatHeight(const Model& m) { return static_cast<int>(std::ceil(eachTurn(m,chatWidth,[](const Turn&,IDWriteTextLayout*,float,float,const DWRITE_TEXT_METRICS&){}))); }
+
+void Canvas::chat(const Tile& e) {
+    const auto r=bounds(e);
+    const float width=r.right-r.left;
+    const float all=eachTurn(model,width,[](const Turn&,IDWriteTextLayout*,float,float,const DWRITE_TEXT_METRICS&){});
+    const float top=r.top-std::max(0.f,all-(r.bottom-r.top))+std::min(model.chat.scroll,std::max(0.f,all-(r.bottom-r.top)));
+    rt->PushAxisAlignedClip(r,D2D1_ANTIALIAS_MODE_ALIASED);
+    eachTurn(model,width,[&](const Turn& t,IDWriteTextLayout* body,float y,float head,const DWRITE_TEXT_METRICS& size) {
+        if (!body || top+y>r.bottom || top+y+head+size.height+24<r.top) return;
+        float x=r.left+4, at=top+y;
+        if (t.who==0) {
+            const float wide=size.width+24;
+            fill(rect(r.right-wide,at,wide,size.height+14),12,selection);
+            x=r.right-wide+12; at+=7;
+        } else if (head>0) {
+            word(t.who==2?L"Dot":model.chat.model.empty()?L"Instant":L"Instant  ·  "+model.chat.model,rect(x,at-1,width-8,18),11.5f,accent,true);
+            at+=head;
+        }
+        brush->SetColor(t.who==3 || t.text.empty()?muted:text);
+        rt->DrawTextLayout({x,at},body,brush.Get());
+    });
+    rt->PopAxisAlignedClip();
+    if (all>r.bottom-r.top) {
+        const float high=r.bottom-r.top, bar=std::max(24.f,high*high/all), room=all-high;
+        fill(rect(r.right+4,r.top+(high-bar)*(1-std::min(model.chat.scroll,room)/room),3,bar),1.5f,rule);
+    }
+}
+
 int measureTitle(const Model& m) {
     if (m.active.title.empty()) return 0;
     ComPtr<IDWriteTextLayout> layout;

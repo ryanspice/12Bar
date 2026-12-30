@@ -361,6 +361,26 @@ test "wired and wireless lists open and close on their own" {
     assert event(mut s, NETSETTINGS, 0) == NETSETTINGS && s[0].panel == 0
 }
 
+test "the center panel grows with its conversation and keeps every shortcut" {
+    let s = Vec.filled<Flow>(1, resting())
+    let out = Vec.filled<Element>(64, blank())
+    s[0].panel = ANCHOR
+    let n = panel(mut out, s, 1920, 900, 960, 0).to_u64()
+    let low = out[0].h
+    assert has(out[0..n], EDIT) && has(out[0..n], SEND) && has(out[0..n], MODE+2) && has(out[0..n], START) && has(out[0..n], SETTINGS)
+    assert !has(out[0..n], DO) && !has(out[0..n], CHAT) && !has(out[0..n], COPY)
+    n = panel(mut out, s, 1920, 900, 960, 2008).to_u64()
+    assert has(out[0..n], DO+5) && has(out[0..n], CHAT) && has(out[0..n], STEP+2) && !has(out[0..n], STEP+3)
+    assert out[0].h == low+42+208+132
+    for tall in 270..900 {
+        n = panel(mut out, s, 1920, tall.to_i32(), 960, 9998).to_u64()
+        assert n > 1 && n < 48 && out[0].h <= tall.to_i32()
+    }
+    assert event(mut s, SEND, 0) == SEND && event(mut s, MODE+1, 0) == MODE+1 && event(mut s, STEP, 0) == STEP && event(mut s, DO+5, 0) == DO+5
+    assert s[0].panel == ANCHOR
+    assert event(mut s, START, 0) == START && s[0].panel == 0
+}
+
 test "settings ranges validate saved and pointer values" {
     assert setting(SCALE, 900, 0, 0) == 175
     assert setting(SCALE, 0, 2, 500) == 125

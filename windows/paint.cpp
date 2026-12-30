@@ -261,10 +261,37 @@ void Canvas::settings(const Tile& e) {
     (void)x;
 }
 
+// Who the panel is about and exactly what the next question takes along.
+void Canvas::chatHeading(Rect r) {
+    const auto& c=model.chat;
+    const float x=r.left+22, y=midY(r);
+    const bool about=!c.subject.title.empty();
+    if (c.asking) {
+        // Two breathing rings while an answer is on its way.
+        const float t=model.reduced?.5f:static_cast<float>(std::fmod((clockMs()-c.since)/1400.,1.));
+        for (float lag:{0.f,.5f}) {
+            const float s=.5f-.5f*std::cos(6.2832f*(t+lag)), d=19.f+3.f*s;
+            stroke(rect(x-d,y-d,2*d,2*d),d,{accent.r,accent.g,accent.b,.25f+.6f*(1-s)},1.f+2.f*s);
+        }
+    }
+    if (about) picture(&c.subject,x,y,c.asking?22.f:28.f); else logo(x,y,c.asking?19.f:23.f);
+    word(about?c.subject.title:L"12Bar",{r.left+50,y-23,r.right,y+2},15,text,true);
+    // Icons without a caption are named here while the pointer is on them.
+    const int id=model.hover;
+    wstring line;
+    if ((id>=K_DO && id<K_DO+6) || id==K_COPY || id==K_CLEAR || (id>0 && id<K_PIN && !label(id).empty())) line=label(id);
+    else if (!about) line=L"No app in front, so only your question is sent";
+    else if (!c.share) line=L"Sends only your question";
+    else line=c.selection.empty()?L"Sends the app and window name":L"Sends the window name and "+std::to_wstring(c.selection.size())+L" selected characters";
+    word(line,{r.left+50,y+1,r.right,y+21},12,line==label(id)?accent:muted);
+}
+
 void Canvas::control(const Tile& e,int kind) {
     auto r=bounds(e);
     float x=midX(r),y=midY(r);
     if (e.id==K_DIVIDER) { fill(r,0,rule); return; }
+    if (e.id==K_CHAT) { chat(e); return; }
+    if (e.id==K_HEADING && e.arg==K_ANCHOR) { chatHeading(r); return; }
     if (e.id==K_HEADING) {
         // Names the tray icon under the pointer.
         if (const auto* icon=e.arg==K_TRAY?model.icon(model.hover):nullptr; icon && !icon->tip.empty()) {
@@ -298,7 +325,31 @@ void Canvas::control(const Tile& e,int kind) {
     }
     const bool hot=e.id==model.hover;
     const bool selected=e.id==model.focus;
-    const bool tile=(kind==K_TRAY || kind==K_ANCHOR) && e.arg==1;
+    const bool tile=kind==K_TRAY && e.arg==1;
+    if (kind==K_ANCHOR) {
+        const auto& c=model.chat;
+        const bool step=e.id>=K_STEP && e.id<K_STEP+3, mode=e.id>=K_MODE && e.id<K_MODE+3;
+        const bool off=mode && e.id>K_MODE && model.prefs.dot.empty();
+        if (step) fill(r,10,selection);
+        if (mode && c.mode==e.id-K_MODE) fill(r,(r.bottom-r.top)/2,selection);
+        if (hot || selected || e.id==model.pressed) fill(r,mode?(r.bottom-r.top)/2:9,e.id==model.pressed?selection:hover);
+        if (selected) stroke(inset(r,.75f),mode?(r.bottom-r.top)/2:9,accent,1.25f);
+        if (step) {
+            const auto i=static_cast<size_t>(e.id-K_STEP);
+            if (i>=c.steps.size()) return;
+            const auto kindOf=c.steps[i].kind;
+            symbol(kindOf==Step::Switch?L"\uE8A7":kindOf==Step::Open?L"\uE8E5":kindOf==Step::Check?L"\uE9D5":kindOf==Step::Finish?L"\uE73E":glyph(K_DO+static_cast<int>(kindOf)-1),r.left+21,y,16,accent);
+            const wstring shares=kindOf==Step::Check?L"sends the question and draft":kindOf==Step::Finish?L"sends all three texts":L"";
+            word(stepLabel(c.steps[i],model),{r.left+42,r.top,r.right-(shares.empty()?8.f:182.f),r.bottom},13.5f,text,true);
+            word(shares,{r.right-178,r.top,r.right-10,r.bottom},11.5f,muted,false,true);
+        } else if (mode) word(label(e.id),r,13,off?muted:c.mode==e.id-K_MODE?accent:text,c.mode==e.id-K_MODE,true);
+        else if (e.id==K_SHARE) symbol(c.share?L"\uE7B3":L"\uED1A",x,y,17,c.share && !c.subject.title.empty()?accent:muted);
+        else if (e.id==K_SEND) symbol(c.asking?L"\uE71A":glyph(e.id),x,y,16,accent);
+        else if (e.id==K_COPY) symbol(c.copied?L"\uE73E":glyph(e.id),x,y,15,muted);
+        else if (e.id==K_START) logo(x,y,18);
+        else symbol(glyph(e.id),x,y,e.id>=K_DO?15.f:17.f,e.id==K_CLEAR?muted:text);
+        return;
+    }
     if (e.id==K_PLAY || tile || e.id==K_ACCOUNT) fill(r,12,e.id==K_START?selection:color(dark?0x526079:0xffffff,dark?.30f:.65f));
     const bool still=isVolume(e.id) || (e.id>=K_LINE && e.id<K_WIFI);
     if ((hot && !still) || selected || (e.id==model.pressed && !still)) fill(r,9,(selected || e.id==model.pressed)?selection:hover);
@@ -309,8 +360,7 @@ void Canvas::control(const Tile& e,int kind) {
         return;
     }
     if (tile) {
-        if (e.id==K_START) logo(x,y-9,27);
-        else symbol(glyph(e.id),x,y-10,21,hot?accent:text);
+        symbol(glyph(e.id),x,y-10,21,hot?accent:text);
         word(label(e.id),rect(r.left,y+3,f(e.w),25),e.w<88?11.f:12.5f,text,true,true);
         return;
     }

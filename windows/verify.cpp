@@ -2,6 +2,7 @@
 #include "update.hpp"
 #include "pace.hpp"
 #include "tray.hpp"
+#include "ask.hpp"
 
 static Model example(bool dark) {
     Model m;
@@ -26,6 +27,12 @@ static Model example(bool dark) {
     };
     m.network.networks={wifi(L"Harbour",3,true,true,!dark),wifi(L"Harbour 5G",4,true,true,false),wifi(L"Neighbour with a very long network name",2,true,false,false),wifi(L"Cafe guest",1,false,false,false)};
     m.listed=K_SOUND;
+    m.chat.app=L"File Explorer"; m.chat.selection=L"Quarterly notes.docx"; m.chat.model=L"GPT-6 Luna";
+    m.prefs.dot=L"C:\\Dot\\run_dot.py";
+    m.chat.turns={{0,L"What is a good way to sort this folder?"},{1,L"Group by year first, then by project. Dated names such as 2026-12-30 sort correctly on their own, so you can drop the extra folders for months.\n\nI can put the window beside your notes if that helps."},
+        {0,L"Yes, on the left"},{1,L"Click below to move it."}};
+    m.chat.steps={{Step::Left,{}},{Step::Open,L"Notepad"}};
+    m.chat.asking=!dark; m.chat.since=0;
     wchar_t dir[MAX_PATH]{};
     GetWindowsDirectoryW(dir,MAX_PATH);
     const fs::path root(dir);
@@ -34,6 +41,7 @@ static Model example(bool dark) {
         return Target{text,file,file,nullptr,0,type};
     };
     m.active=item(L"Documents – File Explorer",L"explorer.exe",Source::Window);
+    m.chat.subject=m.active;
     m.links.pinned={
         item(L"Notepad",L"system32/notepad.exe",Source::Pinned),
         item(L"Terminal",L"system32/cmd.exe",Source::Pinned),
@@ -114,7 +122,7 @@ int verify() {
                 int width=id==K_SETTINGS?settingsWidth:w;
                 bar.layout(m.view(w,768,title));
                 if (id==K_TRAY) m.flow.page=static_cast<int>(std::count_if(bar.tiles.begin(),bar.tiles.begin()+static_cast<ptrdiff_t>(bar.count),[](const Tile& t){return t.id>=K_ICON;}));
-                fly.popup(m.flow,width,settingsHeight,w/2,static_cast<int>(id==K_TRAY?m.tray.size():id==K_MEDIA?m.prefs.stations.size():id==K_SOUND?m.sounds.size():id==K_NETWORK?static_cast<size_t>(m.network.count()):m.results.size()));
+                fly.popup(m.flow,width,settingsHeight,w/2,panelTotal(m));
                 check(fly.count>1 && fly.tiles[0].w+fly.tiles[0].arg<=width,"panel screen bounds");
                 for (size_t i=1;i<fly.count;++i) {
                     auto& e=fly.tiles[i];
@@ -428,6 +436,18 @@ int verify() {
         put(staged/L"a.dll","new");
         check(swapFiles(staged,root,names) && get(root/L"a.dll")=="new" && get(root/L"b.exe")=="new" && get(root/L"b.exe.old")=="old","update replaces both files");
         report<<"PASS update versions, release checks and file replacement"<<std::endl;
+    }
+    {
+        vector<Step> steps;
+        check(splitSteps(L"Sure.\n```12bar\nsnap left\nopen Notepad\nformat disk\nsnap left\n```",steps)==L"Sure." && steps==vector<Step>{{Step::Left,{}},{Step::Open,L"Notepad"}},"only known steps are read, once each");
+        check(splitSteps(L"Say ```12bar\nclose window\n``` to close it.",steps)!=L"Say" && steps.empty(),"a quoted block suggests nothing");
+        check(splitSteps(L"Sure.\n```12bar\nclose win",steps)==L"Sure." && steps.empty(),"an unfinished block is hidden, not run");
+        check(askMessage(L"Why?",L"",L"",L"")==L"Why?","without sharing only the question is sent");
+        const auto told=askMessage(L"Why?",L"Notes",L"Plan - Notes",L"alpha");
+        check(told.find(L"alpha")<told.find(L"Question: Why?") && told.find(L"Plan - Notes")!=wstring::npos,"shared text is quoted before the question");
+        const wstring longer(9000,L'x');
+        check(checkMessage(wstring(askLimit,L'q'),longer).size()<=dotLimit && excerpt(longer,100).size()==100 && excerpt(L"short",100)==L"short","a review fits one Dot message");
+        report<<"PASS suggested steps and what a question carries"<<std::endl;
     }
     Options recovery;
     std::ofstream("invalid-preferences.txt",std::ios::binary)<<"corrupt";
