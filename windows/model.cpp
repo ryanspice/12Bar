@@ -52,6 +52,7 @@ void Options::read(const fs::path& path) {
     stations=Options{}.stations;
     station=0;
     dot.clear();
+    share=true;
     wstring chosen;
     std::ifstream file(path,std::ios::binary|std::ios::ate);
     if (!file) return;
@@ -81,6 +82,7 @@ void Options::read(const fs::path& path) {
                 if (webLink(url)==url) stations.push_back({url,tab==wstring::npos?L"":name.substr(tab+1,200)});
             }
             if (line[0]==L'D' && name.size()<1024 && fs::path(name).is_absolute()) dot=name;
+            if (line[0]==L'E') share=name!=L"0";
             if (line[0]==L'R' && permittedPin(name) && removed.size()<64) removed.push_back(name);
         }
     }
@@ -100,6 +102,7 @@ bool Options::write(const fs::path& path) const {
     for (auto& p:removed) if (permittedPin(p)) text<<L"R "<<p<<L"\n";
     for (auto& [key,shown]:icons) if (key.find_first_of(L"\r\n")==wstring::npos) text<<(shown?L"V ":L"H ")<<key<<L"\n";
     if (!dot.empty()) text<<L"D "<<dot<<L"\n";
+    if (!share) text<<L"E 0\n";
     text<<L"C "<<(station<stations.size()?stations[station].url:L"-")<<L"\n";
     for (auto& s:stations) text<<L"U "<<s.url<<L"\t"<<s.title<<L"\n";
     auto bytes=text.str();

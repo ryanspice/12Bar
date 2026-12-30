@@ -61,14 +61,14 @@ void DesktopBar::openChat() {
     c.selection.clear();
     c.scroll=0; c.copied=false;
     if (smoke) return;
-    if (c.share && !c.subject.title.empty()) readSelection(bar.handle,c.subject);
+    if (model.prefs.share && !c.subject.title.empty()) readSelection(bar.handle,c.subject);
     warmAsk(bar.handle);
 }
 
 void DesktopBar::ask(int via,const wstring& text,bool alone) {
     auto& c=model.chat;
     AskJob job;
-    job.via=via; job.text=text; job.alone=alone; job.caller=model.prefs.dot;
+    job.via=via; job.text=text; job.alone=alone; job.caller=model.prefs.dot; job.shot=model.prefs.share?c.shot:nullptr;
     if (!alone) {
         // The person's own words and Instant's answers. Dot's stay out.
         const wstring* asked=nullptr;
@@ -93,11 +93,13 @@ void DesktopBar::sendChat() {
     auto question=model.query;
     while (!question.empty() && iswspace(question.back())) question.pop_back();
     if (question.empty()) return;
-    const bool shares=c.share && !c.subject.title.empty();
+    const bool shares=model.prefs.share && !c.subject.title.empty();
     const bool dot=c.mode==1;
     const auto text=askMessage(question,shares?c.app:L"",shares?excerpt(c.subject.title,300):L"",shares?(dot?excerpt(c.selection,1500):c.selection):L"");
     c.question=question; c.draft.clear(); c.check.clear();
     c.stage=c.mode==2?1:0;
+    // The screen the window is on, or the bar's. The worker takes it right away.
+    c.shot=model.prefs.share?std::make_shared<Shot>(Shot{MonitorFromWindow(shares && c.subject.live()?c.subject.hwnd:bar.handle,MONITOR_DEFAULTTONEAREST),fly.handle,{}}):nullptr;
     c.turns.push_back({0,question});
     SetWindowTextW(edit,L"");
     ask(dot?K_MODE+1:K_MODE,text,c.mode!=0);
@@ -196,8 +198,9 @@ void DesktopBar::chatAction(int id) {
     auto& c=model.chat;
     switch (id) {
     case K_SHARE:
-        c.share=!c.share;
-        if (c.share && !smoke && !c.subject.title.empty()) c.selection.clear();
+        model.prefs.share=!model.prefs.share;
+        save();
+        if (model.prefs.share && !smoke && !c.subject.title.empty()) c.selection.clear();
         break;
     case K_SEND: sendChat(); break;
     case K_COPY:
@@ -218,6 +221,7 @@ void DesktopBar::chatAction(int id) {
         break;
     case K_CLEAR:
         if (c.asking) cancelAsk();
+        c.shot.reset();
         c.turns.clear(); c.steps.clear(); c.question.clear(); c.draft.clear(); c.check.clear();
         c.stage=0; c.asking=false; c.scroll=0;
         forgetAsk();

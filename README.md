@@ -26,9 +26,9 @@ Right-click the bar for settings, updates and Quit. **Start with Windows** and *
 
 **Instant** uses the [Codex CLI](https://github.com/openai/codex) you already have installed and signed in, and its usage counts toward that account. 12Bar runs it with its tools, plugins and MCP servers turned off. An answer can suggest up to three steps, such as snapping the window or opening an app. A step runs only when you click it.
 
-The line under the window's name says what the next question takes along: the app's name, the window title and any selected text. The eye button turns that off. Password fields are never read. The conversation stays in memory until you clear it or close 12Bar.
+Each question takes a screenshot along, made when you press Send. It shows the whole screen the window is on, without the center panel, so anything visible there goes to Instant or Dot. The line under the window's name says what else is sent: the app's name, the window title and any selected text. The eye button turns all of that off, and it stays off until you turn it on again. 12Bar does not read selected text from password fields, but a screenshot shows whatever is on the screen. Close or cover anything private first. The conversation and the last screenshot stay in memory until you clear them or close 12Bar. For Dot, the screenshot is also a file in the settings folder until the reply arrives.
 
-**Dot** and **Together** need a caller script and stay off without one. To set it, quit 12Bar and add a line `D C:\path\to\run_dot.py` to `shell-v1.txt` in the settings folder. 12Bar runs `<script folder>\.venv\Scripts\python.exe run_dot.py --cortana-id <uuid>`, writes the message to its input and expects `{"id", "state": "reply", "reply"}` back. A message is sent once and never repeated. Together has Instant draft, Dot check and Instant finish, with a click before each step.
+**Dot** and **Together** need a caller script and stay off without one. To set it, quit 12Bar and add a line `D C:\path\to\run_dot.py` to `shell-v1.txt` in the settings folder. 12Bar runs `<script folder>\.venv\Scripts\python.exe run_dot.py --cortana-id <uuid>`, writes the message to its input and expects `{"id", "state": "reply", "reply"}` back. With a screenshot it adds `--image <path to a JPEG>`. A message is sent once and never repeated. Together has Instant draft, Dot check and Instant finish, with a click before each step.
 
 ### Background sound
 
@@ -47,7 +47,7 @@ You can turn this off with **Settings > Desktop > Automatic updates** and still 
 ## What it contacts
 
 - GitHub, for updates.
-- OpenAI, through your Codex CLI, when you send a question from the center panel. Opening the panel also starts Codex, which signs in and lists its models.
+- OpenAI, through your Codex CLI, when you send a question from the center panel, with a screenshot unless the eye button is off. Opening the panel also starts Codex, which signs in and lists its models.
 - YouTube, for the title of a YouTube link you add to the media list.
 - The site behind a saved link, through yt-dlp, when you play it.
 - Google, when you open the YouTube sign-in page.

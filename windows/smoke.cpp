@@ -1,4 +1,5 @@
 #include "shell.hpp"
+#include "ask.hpp"
 
 // A bounded desktop test. It never dispatches an external command, moves
 // the pointer, sends keys to other programs, or writes personal settings.
@@ -149,13 +150,22 @@ void DesktopBar::smokeTest() {
             layoutFlyout(false);
             check(fly.scene.find(K_STEP) && fly.scene.find(K_COPY),"suggested steps are offered");
             fly.surface.save(L"native-center.png");
+            {
+                RECT panel{};
+                GetWindowRect(fly.handle,&panel);
+                DWORD affinity=1;
+                const auto jpeg=takeScreen(MonitorFromWindow(fly.handle,MONITOR_DEFAULTTONEAREST),fly.handle);
+                std::ofstream("screen.jpg",std::ios::binary).write(jpeg.data(),static_cast<std::streamsize>(jpeg.size()));
+                check(jpeg.size()>5000 && jpeg.starts_with("\xFF\xD8\xFF"),"a question can take the screen along");
+                check(GetWindowDisplayAffinity(fly.handle,&affinity) && affinity==WDA_NONE && IsWindowVisible(fly.handle),"the panel stays after its screenshot");
+            }
             press(fly,K_COPY);
             check(model.chat.copied,"copy the last answer");
             press(fly,K_MODE+1);
             check(model.chat.mode==0 && model.chat.turns.back().who==3,"Dot explains itself until it is set up");
-            const bool shared=model.chat.share;
+            const bool shared=model.prefs.share;
             press(fly,K_SHARE);
-            check(model.chat.share!=shared && model.flow.panel==K_ANCHOR,"sharing can be turned off");
+            check(model.prefs.share!=shared && model.flow.panel==K_ANCHOR,"sharing can be turned off");
             press(fly,K_SHARE);
             press(fly,K_CLEAR);
             check(model.chat.turns.empty() && model.chat.steps.empty() && fly.scene.tiles[0].h==low,"clearing empties the panel");

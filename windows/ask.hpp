@@ -4,12 +4,18 @@
 // The center panel's two correspondents. Instant is the person's own Codex CLI
 // with every tool turned off. Dot is one message through a caller script named
 // in the settings file. Nothing is sent before the person presses Send.
+struct Shot {
+    HMONITOR monitor{};
+    HWND without{};            // the panel, which stays out of the picture
+    std::string jpeg;          // filled when it is first sent
+};
 struct AskJob {
     int via{};                 // K_MODE is Instant, K_MODE+1 is Dot
     wstring text;
     bool alone{};              // without the conversation so far
     vector<std::pair<wstring,wstring>> earlier;  // question and answer, for a restarted Codex
     wstring caller;            // Dot's script
+    std::shared_ptr<Shot> shot;  // a Together round sends the same one three times
 };
 struct AskNews {
     enum State { Writing, Done, Failed } state{};
@@ -26,6 +32,7 @@ bool codexInstalled();
 int checkAsk(const wstring& dotCaller);  // --ask-check, one short question without the bar
 
 // What the app in front shares. Text comes later, because the app may be slow.
+std::string takeScreen(HMONITOR monitor,HWND without);  // empty if Windows refuses
 void readSelection(HWND window,const Target& app,int graceMs=160);  // answers with wmSelection
 std::optional<wstring> takeSelection();
 

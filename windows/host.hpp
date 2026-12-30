@@ -88,6 +88,7 @@ struct Options {
     vector<Station> stations{{L"https://www.youtube.com/@Meisio/live",L"World of Warcraft"}};
     size_t station{};  // the selected one
     wstring dot;       // Dot's caller script. Without one, only Instant answers.
+    bool share{true};  // questions take a screenshot and the window's name along
     int operator[](int id) const { return values.at(id-K_OPTION); }
     void set(int id, int v, int op=0, int delta=0) {
         values.at(id-K_OPTION)=tb_setting(id,v,op,delta);
@@ -200,9 +201,10 @@ struct Chat {
     wstring question, draft, check;  // a Together round
     int mode{};           // Instant, Dot, Together
     int stage{};          // of a Together round: 1 drafting, 2 checking, 3 finishing
-    bool share{true}, asking{}, copied{};
+    bool asking{}, copied{};
     float scroll{};       // from the newest line up
     double since{};       // when the running request began
+    std::shared_ptr<struct Shot> shot;  // of the running or last question
 };
 
 struct Model {

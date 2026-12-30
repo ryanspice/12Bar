@@ -241,12 +241,13 @@ int verify() {
         check(!m.isPinned(pinned),"unpin snapshot");
         m.togglePin(pinned);
         check(m.isPinned(pinned),"pin snapshot");
+        m.prefs.share=dark;
         m.prefs.set(K_OFFSET_X,-107);
         const auto path=fs::current_path()/(dark?L"dark-preferences.txt":L"light-preferences.txt");
         check(m.prefs.write(path),"save preferences");
         Options stored;
         stored.read(path);
-        check(stored.values==m.prefs.values && stored.favorites==m.prefs.favorites && stored.removed==m.prefs.removed && stored.stations==m.prefs.stations && stored.station==1,"settings round trip");
+        check(stored.values==m.prefs.values && stored.favorites==m.prefs.favorites && stored.removed==m.prefs.removed && stored.stations==m.prefs.stations && stored.station==1 && stored.share==dark,"settings round trip");
         check(!blood_last_trap_code(),"no Blood trap");
     }
     {

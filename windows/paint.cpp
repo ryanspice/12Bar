@@ -280,9 +280,9 @@ void Canvas::chatHeading(Rect r) {
     const int id=model.hover;
     wstring line;
     if ((id>=K_DO && id<K_DO+6) || id==K_COPY || id==K_CLEAR || (id>0 && id<K_PIN && !label(id).empty())) line=label(id);
-    else if (!about) line=L"No app in front, so only your question is sent";
-    else if (!c.share) line=L"Sends only your question";
-    else line=c.selection.empty()?L"Sends the app and window name":L"Sends the window name and "+std::to_wstring(c.selection.size())+L" selected characters";
+    else if (!model.prefs.share) line=L"Sends only your question";
+    else if (!about) line=L"Sends a screenshot of this screen";
+    else line=c.selection.empty()?L"Sends a screenshot and the window name":L"Sends a screenshot, the window name and "+std::to_wstring(c.selection.size())+L" selected characters";
     word(line,{r.left+50,y+1,r.right,y+21},12,line==label(id)?accent:muted);
 }
 
@@ -339,11 +339,11 @@ void Canvas::control(const Tile& e,int kind) {
             if (i>=c.steps.size()) return;
             const auto kindOf=c.steps[i].kind;
             symbol(kindOf==Step::Switch?L"\uE8A7":kindOf==Step::Open?L"\uE8E5":kindOf==Step::Check?L"\uE9D5":kindOf==Step::Finish?L"\uE73E":glyph(K_DO+static_cast<int>(kindOf)-1),r.left+21,y,16,accent);
-            const wstring shares=kindOf==Step::Check?L"sends the question and draft":kindOf==Step::Finish?L"sends all three texts":L"";
+            const wstring shares=kindOf==Step::Check?(c.shot && model.prefs.share?L"sends texts and screenshot":L"sends the question and draft"):kindOf==Step::Finish?(c.shot && model.prefs.share?L"sends texts and screenshot":L"sends all three texts"):L"";
             word(stepLabel(c.steps[i],model),{r.left+42,r.top,r.right-(shares.empty()?8.f:182.f),r.bottom},13.5f,text,true);
             word(shares,{r.right-178,r.top,r.right-10,r.bottom},11.5f,muted,false,true);
         } else if (mode) word(label(e.id),r,13,off?muted:c.mode==e.id-K_MODE?accent:text,c.mode==e.id-K_MODE,true);
-        else if (e.id==K_SHARE) symbol(c.share?L"\uE7B3":L"\uED1A",x,y,17,c.share && !c.subject.title.empty()?accent:muted);
+        else if (e.id==K_SHARE) symbol(model.prefs.share?L"\uE7B3":L"\uED1A",x,y,17,model.prefs.share?accent:muted);
         else if (e.id==K_SEND) symbol(c.asking?L"\uE71A":glyph(e.id),x,y,16,accent);
         else if (e.id==K_COPY) symbol(c.copied?L"\uE73E":glyph(e.id),x,y,15,muted);
         else if (e.id==K_START) logo(x,y,18);
