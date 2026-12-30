@@ -98,6 +98,7 @@ static void readLink(const fs::path& p,Target& out) {
     }
     // The File Explorer shortcut names a shell folder, not a program.
     if (out.exe.empty() && lower(out.app)==L"microsoft.windows.explorer") out.exe=expand(L"%SystemRoot%\\explorer.exe");
+    resolveAppLink(out);
 }
 
 static void collect(const fs::path& root, Source source, vector<Target>& out, int depth, std::stop_token stop) {
@@ -387,10 +388,10 @@ void stopServices() {
     devices.request_stop();
     windows.request_stop();
     ready.notify_all();
-    if (catalog.joinable()) catalog.join();
-    if (sessions.joinable()) sessions.join();
-    if (devices.joinable()) devices.join();
-    if (windows.joinable()) windows.join();
+    joinWorker(catalog,L"app list");
+    joinWorker(sessions,L"media");
+    joinWorker(devices,L"sound and network");
+    joinWorker(windows,L"window list");
     latestWindows.reset(); windowsWanted=false;
     latestDevices.reset();
     latestAvatar.reset();

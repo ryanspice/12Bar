@@ -104,7 +104,7 @@ void stopIcons() {
     if (!worker.joinable()) return;
     worker.request_stop();
     SetEvent(wake);
-    worker.join();
+    joinWorker(worker,L"icons");
     CloseHandle(wake); wake=nullptr;
     wanted.clear(); done.clear();
 }

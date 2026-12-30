@@ -107,4 +107,4 @@ void requestBackdrop(HWND window,const RECT& monitor,bool dark) {
     });
 }
 Backdrop takeBackdrop() { std::lock_guard hold(lock); return std::exchange(latest,{}); }
-void stopBackdrop() { if (loader.joinable()) loader.join(); }
+void stopBackdrop() { joinWorker(loader,L"backdrop"); }

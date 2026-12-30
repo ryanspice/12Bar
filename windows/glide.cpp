@@ -16,10 +16,34 @@ D2D1_RECT_F Scene::glide(const Scene& before) {
     const auto* is=find(K_ANCHOR);
     const bool swapped=was && is && (was->arg<0)!=(is->arg<0);
     auto placeOf=[&](size_t j) { return before.moving?before.shown[j]:area(before.tiles[j]); };
+    // An app in front that keeps its place among the pins has that place in the
+    // button's arg. The rail then slides as one row: the button starts where
+    // the app's pin was, and the pin of the previous app where the button was.
+    auto placed=[](const Tile* t){ return t && t->arg>1?t->arg-1:0; };
+    const int left=placed(was), next=placed(is);
+    auto usable=[&](const Tile* t){ return t && !(before.moving && before.waiting[static_cast<size_t>(t-before.tiles.data())]); };
+    auto spot=[&](const Tile* t){ return placeOf(static_cast<size_t>(t-before.tiles.data())); };
+    const auto* source=next?before.find(K_PIN+next-1):nullptr;
+    const bool slides=was && is && !swapped && left!=next && usable(was) && (!next || usable(source));
+    D2D1_RECT_F start{};
+    if (slides && next) start=spot(source);
+    else if (slides) {
+        // An app without a pin comes in between the pins and the open apps.
+        start=spot(was);
+        for (size_t j=0;j<before.count;++j) if (const int id=before.tiles[j].id; id==K_TITLE || id==K_PINS || (id>=K_PIN && id<K_APP))
+            start.right=std::max(start.right,placeOf(j).right);
+        start.left=start.right;
+    }
     for (size_t i=0;i<count;++i) {
         const auto& e=tiles[i];
         const auto end=area(e);
         from[i]=end; fresh[i]=e.id>0;
+        if (slides && (e.id==K_ANCHOR || e.id==K_PLATE || e.id==K_TITLE)) {
+            from[i]={e.id==K_TITLE?start.right:start.left,end.top,start.right,end.bottom};
+            fresh[i]=false;
+            continue;
+        }
+        if (slides && left && e.id==K_PIN+left-1) { from[i]=spot(was); from[i].top=end.top; from[i].bottom=end.bottom; fresh[i]=false; continue; }
         for (size_t j=0;j<before.count;++j) {
             const auto& old=before.tiles[j];
             // The plate behind the title grows out of the one behind search.
@@ -37,6 +61,17 @@ D2D1_RECT_F Scene::glide(const Scene& before) {
             from[i]={static_cast<float>(old->x),end.top,static_cast<float>(old->x+old->w),end.bottom};
             fresh[i]=false;
         }
+    }
+    // Whatever would still have to pass over another control waits instead. The
+    // pins and apps give way to the fixed controls.
+    for (size_t i=0;i<count;++i) for (size_t j=i+1;j<count && !fresh[i];++j) {
+        if (tiles[i].id<=0 || tiles[j].id<=0 || fresh[j]) continue;
+        if ((from[i].left-from[j].left)*static_cast<float>(tiles[i].x-tiles[j].x)>=0) continue;
+        const size_t k=tiles[j].id>=K_PIN || tiles[i].id<K_PIN?j:i;
+        from[k]=area(tiles[k]); fresh[k]=true;
+    }
+    for (size_t i=0;i<count;++i) {
+        const auto end=area(tiles[i]);
         const auto& a=from[i];
         if (std::abs(a.left-end.left)+std::abs(a.right-end.right)+std::abs(a.bottom-end.bottom)<.5f) continue;
         box.left=std::min({box.left,a.left,end.left});

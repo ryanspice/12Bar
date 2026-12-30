@@ -230,8 +230,8 @@ priv fn preferences(mut out: [Element], mut n: u64, section: i32, w: i32, h: i32
     let span = w-x-18
     let column = (w-36)/3
     let top: i32 = if wide { 70 } else { 113 }
-    let rows: i32 = if section == 0 { 9 } else if section == 1 { 14 } else { 3 }
-    let pitch = std.num.clamp((h-top-68)/rows, 34, 58)
+    let rows: i32 = if section == 0 { 9 } else if section == 1 { 15 } else { 3 }
+    let pitch = std.num.clamp((h-top-68)/rows, 31, 58)
     if wide { add(mut out, mut n, box_at(GROUP, 0, 0, sidebar, h, 0)) }
     add(mut out, mut n, box_at(HEADING, 18, 10, w-36, 46, SETTINGS))
     for j in 0..3 {
@@ -251,12 +251,13 @@ priv fn preferences(mut out: [Element], mut n: u64, section: i32, w: i32, h: i32
                 4 => OFFSET_X
                 5 => LEFT
                 6 => SHOW_PINS
-                7 => SHOW_APPS
-                8 => CLOCK_MODE
-                9 => TRAY_ICONS
-                10 => AUTO_HIDE
-                11 => RESERVE
-                12 => MONITOR
+                7 => FOLLOW
+                8 => SHOW_APPS
+                9 => CLOCK_MODE
+                10 => TRAY_ICONS
+                11 => AUTO_HIDE
+                12 => RESERVE
+                13 => MONITOR
                 _ => UPDATES
             }
             2 => match i {

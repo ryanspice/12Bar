@@ -443,7 +443,7 @@ void stopAsk() {
     cancelled=true;
     worker.request_stop();
     wake.notify_all();
-    worker.join();
+    joinWorker(worker,L"questions");
 }
 
 // ---- Selection ----

@@ -74,7 +74,7 @@ pub const RESERVE: i32 = 4013
 pub const CLOCK_MODE: i32 = 4014
 pub const PROGRESS: i32 = 4015
 pub const FONT: i32 = 4016
-pub const LABEL: i32 = 4017
+pub const FOLLOW: i32 = 4017
 pub const MONITOR: i32 = 4018
 pub const HEIGHT: i32 = 4019
 pub const EDGE: i32 = 4020
@@ -134,6 +134,7 @@ pub struct View {
     preview: i32
     rail: i32
     edge: i32
+    place: i32  // of the app in front among the pins, from 1. 0 keeps it apart.
 }
 
 @repr(C, nopad) @derive(Copy)

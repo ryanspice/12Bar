@@ -521,7 +521,7 @@ void closeStream() {
     if (!worker.joinable()) return;
     ++serial;
     worker.request_stop();
-    worker.join();
+    joinWorker(worker,L"background sound");
     std::lock_guard hold(guard);
     orders.clear(); news.reset(); sounding=false;
 }

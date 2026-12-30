@@ -219,7 +219,7 @@ std::optional<UpdateNews> takeUpdate() {
     return std::exchange(news,std::nullopt);
 }
 void stopUpdates() {
-    if (worker.joinable()) { worker.request_stop(); worker.join(); }
+    if (worker.joinable()) { worker.request_stop(); joinWorker(worker,L"updates"); }
 }
 
 // Windows lets a running program be renamed but not overwritten.

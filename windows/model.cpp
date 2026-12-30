@@ -35,6 +35,16 @@ fs::path configPath() {
 static constexpr std::wstring_view appsFolder=L"shell:AppsFolder\\";
 bool isShellPath(const wstring& path) { return path.size()>appsFolder.size() && path.starts_with(appsFolder); }
 
+void resolveAppLink(Target& link) {
+    // Such a shortcut runs Explorer. Its own icon is often a small picture
+    // that Windows frames, and its program says nothing about its windows.
+    if (!lower(link.exe).ends_with(L"\\explorer.exe") || !lower(link.args).starts_with(lower(wstring(appsFolder)))) return;
+    link.app=link.args.substr(appsFolder.size());
+    while (!link.app.empty() && link.app.back()==L' ') link.app.pop_back();
+    link.path=wstring(appsFolder)+link.app;
+    link.exe.clear(); link.args.clear();
+}
+
 static bool permittedPin(const wstring& name) {
     if (name.empty() || name.size()>2048 || name.find_first_of(L"\r\n")!=wstring::npos) return false;
     if (isShellPath(name)) return true;
@@ -284,12 +294,16 @@ wstring Model::stationName() const {
 }
 
 View Model::view(int w,int h,int titleWidth) const {
+    int place=0;
+    if (prefs[K_FOLLOW] && prefs[K_SHOW_PINS] && !active.title.empty())
+        place=static_cast<int>(std::find_if(pins.begin(),pins.end(),[&](const Target& p){return sameApp(p,active);})-pins.begin())+1;
+    if (place>static_cast<int>(pins.size())) place=0;
     return {w,h,prefs[K_OFFSET_X],static_cast<int>(std::count_if(tray.begin(),tray.end(),[](const TrayIcon& t){return t.shown;})),
         prefs[K_SHOW_PINS]?static_cast<int>(pins.size()):0,
         prefs[K_SHOW_APPS]?static_cast<int>(running.size()):0,
         !active.title.empty()?1:prefs[K_IDLE_SEARCH]?-1:0,titleWidth,
         prefs[K_SHOW_MEDIA]?1+prefs[K_MEDIA_TITLE]:0,prefs[K_LEFT],flow.hidden,
-        flow.panel==K_SEARCH?1:0,prefs[K_CLOCK_MODE],preview+1,prefs[K_HEIGHT],prefs[K_EDGE]};
+        flow.panel==K_SEARCH?1:0,prefs[K_CLOCK_MODE],preview+1,prefs[K_HEIGHT],prefs[K_EDGE],place};
 }
 
 const Target* Model::target(int id) const {

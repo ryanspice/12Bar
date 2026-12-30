@@ -93,5 +93,5 @@ vector<Station> takeTitles() {
     return std::exchange(named,{});
 }
 void stopTitles() {
-    if (worker.joinable()) { worker.request_stop(); worker.join(); }
+    if (worker.joinable()) { worker.request_stop(); joinWorker(worker,L"link titles"); }
 }

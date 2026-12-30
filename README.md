@@ -12,7 +12,7 @@ The layout, hit testing, menu state and search ranking are written in [Blood](ht
 2. Extract it to a folder you can write to, such as `%LOCALAPPDATA%\Programs\12Bar Blood`.
 3. Run `12Bar-Blood.exe`. The program is not code-signed, so Windows may ask you to confirm the first time.
 
-Right-click the bar for settings, updates and Quit. **Start with Windows** and **Hide Windows taskbar** are under Settings > Desktop.
+Right-click the bar for settings, updates and Quit. **Start with Windows** and **Hide Windows taskbar** are under Settings > Desktop. So is **Move rail to pinned app**: a pinned app keeps its place among the pins when it comes to the front, and the rail slides sideways to it.
 
 ## Panels
 

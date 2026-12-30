@@ -223,7 +223,7 @@ bool startTray(HWND window,const wchar_t* name) {
 void stopTray() {
     if (!host.joinable()) return;
     PostMessageW(tray.exchange(nullptr),WM_APP+99,0,0);
-    host.join();
+    joinWorker(host,L"tray");
     std::lock_guard lock(mutex);
     for (auto& e:entries) if (e.icon) DestroyIcon(e.icon);
     entries.clear();

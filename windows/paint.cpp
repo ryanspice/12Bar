@@ -148,7 +148,7 @@ void Canvas::rail(const Tile& e) {
         const auto target=model.target(e.id);
         gradient(inset(r,2.0f),round-2,color(dark?0x68768e:0xffffff),color(dark?0x30394d:0xdce6f4));
         stroke(inset(r,2.4f),round-2.4f,hot?accent:color(0xffffff,.33f));
-        picture(target,x,y,26*zoom);
+        picture(target,x,y,26*zoom*std::min(1.f,(r.right-r.left)/(r.bottom-r.top)));  // grows with a button that is still opening
         if (model.flow.panel==K_WINDOWS || hot) {
             float w=hot?std::clamp(f(model.flow.elapsed)*.001f,0.f,1.f)*20.f:20.f;
             fill(rect(x-w/2,r.bottom-5,w,2.4f),1.2f,accent);

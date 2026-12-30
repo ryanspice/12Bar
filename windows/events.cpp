@@ -3,6 +3,8 @@
 #include "stream.hpp"
 #include "update.hpp"
 #include "ask.hpp"
+#include "version.hpp"
+#include <thread>
 
 static HWND subscriber{};
 void CALLBACK foregroundChanged(HWINEVENTHOOK,DWORD,HWND hwnd,LONG,LONG,DWORD,DWORD) {
@@ -564,6 +566,24 @@ LRESULT CALLBACK shellProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     }
 }
 
+// Another program can keep a worker waiting for good. The taskbar and settings
+// are safe by then, so after a while closing, and an update, go on without it.
+struct Deadline {
+    std::atomic<bool> taken{};
+    std::jthread clock;
+    Deadline(HANDLE single,const DesktopBar& app):clock([this,single,updating=app.updating,smoke=app.smoke](std::stop_token stop) {
+        for (int i=0;i<80 && !stop.stop_requested();++i) Sleep(100);
+        if (stop.stop_requested() || taken.exchange(true)) return;
+        std::wofstream(smoke?fs::path(L"stuck.txt"):configPath().parent_path()/L"stuck.txt")<<L"12Bar " TB_VERSION L" stopped waiting for: "<<joining.load()<<L"\n";
+        if (smoke) TerminateProcess(GetCurrentProcess(),9);
+        restoreTaskbar();
+        CloseHandle(single);
+        if (updating) relaunch(installUpdate());
+        TerminateProcess(GetCurrentProcess(),0);
+    }) {}
+    ~Deadline() { if (taken.exchange(true)) Sleep(INFINITE); }  // it is ending the process
+};
+
 int run(bool smoke,bool measure) {
     HANDLE single=CreateMutexW(nullptr,FALSE,measure?L"Local\\12Bar.Blood.Bench":smoke?L"Local\\12Bar.Blood.Test":L"Local\\12Bar.Blood.0.1");
     if (!single) return 5;
@@ -607,7 +627,7 @@ int run(bool smoke,bool measure) {
         throw;
     }
     subscriber=nullptr;
-    app.dispose();
+    { const Deadline limit(single,app); app.dispose(); }
     CloseHandle(single);
     // The bar comes back either way. Without the new files it is this version.
     if (app.updating) relaunch(installUpdate());

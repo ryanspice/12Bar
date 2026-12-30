@@ -69,6 +69,7 @@ wstring label(int id) {
     case K_OPACITY: return L"Rail opacity";
     case K_LEFT: return L"Start and widgets";
     case K_SHOW_PINS: return L"Pinned shortcuts";
+    case K_FOLLOW: return L"Move rail to pinned app";
     case K_SHOW_APPS: return L"Running apps";
     case K_SHOW_MEDIA: return L"Media rail";
     case K_MEDIA_TITLE: return L"Show title";

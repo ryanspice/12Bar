@@ -5,6 +5,7 @@
 #include "tray.hpp"
 #include "ask.hpp"
 #include "surface.hpp"
+#include <thread>
 
 static Model example(bool dark) {
     Model m;
@@ -259,12 +260,14 @@ int verify() {
         vector<Scene> states;
         vector<Model> models;
         auto add=[&](int width,int title) { Scene s; s.layout(m.view(width,1080,title)); states.push_back(s); models.push_back(m); };
-        for (int width:{800,1366,3840}) for (size_t apps:{0,1,2,5}) for (int kind=0;kind<5;++kind) {
+        for (int width:{800,1366,3840}) for (size_t apps:{0,1,2,5}) for (int kind=0;kind<8;++kind) {
             m.running.assign(windows.begin(),windows.begin()+static_cast<ptrdiff_t>(apps));
-            m.active=kind<2?front:Target{};
+            m.active=kind<2?front:kind<5?Target{}:m.pins[kind==5?0:kind==6?2:3];  // the last three are pinned apps in front
+            m.prefs.set(K_FOLLOW,1);
             m.prefs.set(K_IDLE_SEARCH,kind==3?0:1);
             m.flow.panel=kind==4?K_SEARCH:0;
-            add(width,kind==0?120:kind==1?380:0);
+            add(width,kind==0?120:kind==1?380:kind<5?0:200);
+            if (kind>4 && width==3840) check(states.back().find(K_ANCHOR)->arg==(kind==5?2:kind==6?4:5),"rail moves to the pinned app");
         }
         auto stacked=[](const Scene& s) {
             auto icon=[&](size_t i){ const int id=s.tiles[i].id; return id>0 && id!=K_EDIT && id!=K_DISMISS && !s.waiting[i]; };
@@ -275,7 +278,7 @@ int verify() {
         auto ease=[](float t){ return 1-(1-t)*(1-t)*(1-t); };
         int changes=0;
         for (size_t a=0;a<states.size();++a) for (size_t b=0;b<states.size();++b) {
-            if (a/20!=b/20) continue;  // only within one width
+            if (a/32!=b/32) continue;  // only within one width
             Scene now=states[b];
             now.glide(states[a]);
             if (!now.moving) continue;
@@ -284,7 +287,7 @@ int verify() {
                 now.mix(ease(static_cast<float>(step)/16.f));
                 check(!stacked(now),"icons stay apart while the rail changes");
                 if (step%5!=2) continue;
-                Scene turned=states[(b+7)%20+b/20*20];
+                Scene turned=states[(b+7)%32+b/32*32];
                 turned.glide(now);
                 for (int more=0;turned.moving && more<=8;++more) {
                     turned.mix(ease(static_cast<float>(more)/8.f));
@@ -295,7 +298,8 @@ int verify() {
         }
         check(changes>200,"rail changes covered");
         // Proof images: an app comes to the front, and the desktop does.
-        for (const auto [name,a,b]:{std::tuple{L"dark-glide-focus.png",size_t{42+10},size_t{40+10}},std::tuple{L"dark-glide-rest.png",size_t{40+10},size_t{42+10+5}}}) {
+        for (const auto [name,a,b]:{std::tuple{L"dark-glide-focus.png",size_t{64+18},size_t{64+16}},std::tuple{L"dark-glide-rest.png",size_t{64+16},size_t{64+18+8}},
+            std::tuple{L"dark-glide-pinned.png",size_t{64+16},size_t{64+16+5}},std::tuple{L"dark-glide-next-pin.png",size_t{64+16+7},size_t{64+16+5}},std::tuple{L"dark-glide-unpinned.png",size_t{64+16+5},size_t{64+16}}}) {
             Scene now=states[b];
             now.glide(states[a]);
             Surface strip;
@@ -419,6 +423,29 @@ int verify() {
     check(reread.favorites==identity.prefs.favorites,"Store pin survives a restart");
     identity.togglePin(store);
     check(!identity.isPinned(store),"unpin a Store app");
+    {
+        // The taskbar's shortcut to an installed web app only names it.
+        auto pin=link(L"Chat",shellExe,L"shell:AppsFolder\\chat.example-1_abc!App",L"");
+        resolveAppLink(pin);
+        check(pin.path==L"shell:AppsFolder\\chat.example-1_abc!App" && pin.exe.empty() && pin.args.empty() && pin.title==L"Chat","web app shortcut becomes its app");
+        auto plain=link(L"Files",shellExe,L"C:\\Work",L"");
+        resolveAppLink(plain);
+        check(plain.exe==shellExe && plain.args==L"C:\\Work","other Explorer shortcuts are left alone");
+        Model apps;
+        apps.prefs.defaults(); apps.prefs.set(K_FOLLOW,1);
+        apps.prefs.favorites={pin.path};
+        apps.links.pinned={link(L"Edge",web,L"--profile-directory=Default",L"MSEdge"),pin};
+        apps.rebuildPins();
+        check(apps.pins.size()==2 && apps.pins[0].title==L"Chat","a web app pinned twice shows once");
+        apps.active=window(L"Chat",web,L"chat.example-1_abc!App");
+        check(apps.view(1920,1080,100).place==1,"web app window belongs to its pin");
+        apps.active=window(L"News",web,L"MSEdge");
+        check(apps.view(1920,1080,100).place==2,"browser window belongs to the browser");
+        apps.active=window(L"Other",web,L"other.example-2_abc!App");
+        check(apps.view(1920,1080,100).place==0,"another web app belongs to neither");
+        apps.togglePin(pin);
+        check(apps.pins.size()==1,"unpinning removes both copies");
+    }
     report<<"PASS app identity, shared programs and Store pins"<<std::endl;
     {
         // No monitor has this handle, so this is the timer used for displays
@@ -518,6 +545,16 @@ int verify() {
         put(staged/L"a.dll","new");
         check(swapFiles(staged,root,names) && get(root/L"a.dll")=="new" && get(root/L"b.exe")=="new" && get(root/L"b.exe.old")=="old","update replaces both files");
         report<<"PASS update versions, release checks and file replacement"<<std::endl;
+    }
+    {
+        // While closing, a worker may still need this thread to answer.
+        const HWND own=CreateWindowExW(0,L"STATIC",nullptr,0,0,0,0,0,HWND_MESSAGE,nullptr,GetModuleHandleW(nullptr),nullptr);
+        bool answered=false;
+        std::jthread worker([&]{ DWORD_PTR value=0; Sleep(50); answered=SendMessageTimeoutW(own,WM_NULL,0,0,SMTO_NORMAL,3000,&value)!=0; });
+        joinWorker(worker,L"test");
+        check(answered,"a worker is answered while closing");
+        DestroyWindow(own);
+        report<<"PASS closing answers its workers"<<std::endl;
     }
     {
         vector<Step> steps;

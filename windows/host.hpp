@@ -12,6 +12,7 @@
 #include <wincodec.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -36,7 +37,7 @@ using View = twelve_View;
 
 static_assert(sizeof(Tile) == 24 && offsetof(Tile, arg) == 20);
 static_assert(sizeof(Flow) == 32 && offsetof(Flow, section) == 28);
-static_assert(sizeof(View) == 64 && offsetof(View, edge) == 60);
+static_assert(sizeof(View) == 68 && offsetof(View, place) == 64);
 static_assert(sizeof(wchar_t) == sizeof(uint16_t));
 
 inline int px(double dip, double scale) { return static_cast<int>(std::lround(dip*scale)); }
@@ -116,6 +117,7 @@ struct Target {
 
 bool sameApp(const Target& a,const Target& b);
 bool isShellPath(const wstring& path);
+void resolveAppLink(Target& link);  // a shortcut that only opens an installed app becomes that app
 
 // Another program's notification area icon.
 struct TrayIcon {
@@ -260,6 +262,17 @@ struct Model {
 };
 
 fs::path configPath();
+// Waits for a worker while still answering it. A shell extension it loaded may
+// need this thread, and a plain join would leave each waiting for the other.
+inline std::atomic<const wchar_t*> joining{L"windows"};  // named if closing gets stuck
+template<class Thread> void joinWorker(Thread& worker,const wchar_t* name) {
+    if (!worker.joinable()) return;
+    joining=name;
+    HANDLE handle=worker.native_handle();
+    DWORD index=0;
+    CoWaitForMultipleHandles(COWAIT_DISPATCH_CALLS|COWAIT_DISPATCH_WINDOW_MESSAGES,INFINITE,1,&handle,&index);
+    worker.join();
+}
 wstring lower(wstring value);
 wstring userName();
 wstring nameInitials(const wstring& name);

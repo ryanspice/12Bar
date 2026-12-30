@@ -119,7 +119,7 @@ void stopAppMenu() {
     if (!worker.thread.joinable()) return;
     worker.thread.request_stop();
     worker.wake.notify_all();
-    worker.thread.join();
+    joinWorker(worker.thread,L"app menu");
 }
 
 AppMenu readAppMenu(const Target& app,int timeoutMs) {

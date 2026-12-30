@@ -429,6 +429,6 @@ void stopDetails() {
     if (!worker.joinable()) return;
     worker.request_stop();
     wake.notify_all();
-    worker.join();
+    joinWorker(worker,L"sound and network lists");
     latest.reset(); wanted.clear(); watched=0;
 }
