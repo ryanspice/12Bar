@@ -48,7 +48,7 @@ priv fn quick(mut out: [Element], mut n: u64, first: i32, w: i32, h: i32, total:
             0 => NETWORK
             1 => BLUETOOTH
             2 => DISPLAY
-            3 => MIXER
+            3 => SOUND
             4 => NOTIFY
             _ => POWER
         }
@@ -121,10 +121,69 @@ priv fn transport(mut out: [Element], mut n: u64, page: i32, w: i32, h: i32, tot
     }
     let bottom = 241+std.num.max(shown, 1)*46
     let space: i32 = if count > shown { 84 } else { 0 }
-    add(mut out, mut n, box_at(MIXER, 12, bottom, w-24-space, 38, 0))
+    add(mut out, mut n, box_at(SOUND, 12, bottom, w-24-space, 38, 0))
     if offset > 0 { add(mut out, mut n, box_at(PREVIOUS, w-92, bottom, 38, 38, lines)) }
     if offset+shown < count { add(mut out, mut n, box_at(MORE, w-50, bottom, 38, 38, lines)) }
     bottom+50
+}
+
+// The footer every scrolling panel shares: one command, then the page buttons.
+priv fn footer(mut out: [Element], mut n: u64, id: i32, y: i32, w: i32, offset: i32, shown: i32, count: i32, lines: i32) -> i32 {
+    let space: i32 = if count > shown { 84 } else { 0 }
+    add(mut out, mut n, box_at(id, 12, y, w-24-space, 38, 0))
+    if offset > 0 { add(mut out, mut n, box_at(PREVIOUS, w-92, y, 38, 38, lines)) }
+    if offset+shown < count { add(mut out, mut n, box_at(MORE, w-50, y, 38, 38, lines)) }
+    y+50
+}
+
+// The PC's own volume, then one slider for every app that can make a sound.
+priv fn mixer(mut out: [Element], mut n: u64, page: i32, w: i32, h: i32, total: i32) -> i32 {
+    row(mut out, mut n, HEADING, 10, w, 34, SOUND)
+    add(mut out, mut n, box_at(MUTE, 12, 50, 44, 44, 0))
+    add(mut out, mut n, box_at(VOLUME, 60, 50, w-74, 44, 0))
+    row(mut out, mut n, DIVIDER, 102, w, 1, 0)
+    let count = std.num.min(total, 100)
+    let lines = std.num.clamp((h-168)/56, 1, 8)
+    let offset = std.num.clamp(page, 0, std.num.max(0, count-lines))
+    let shown = std.num.min(lines, count-offset)
+    if shown == 0 { row(mut out, mut n, EMPTY, 111, w, 52, SOUND) }
+    for j in 0..shown.to_u64() {
+        let i = j.to_i32()
+        add(mut out, mut n, box_at(SPEAKER+offset+i, 12, 111+i*56, 44, 52, offset+i))
+        add(mut out, mut n, box_at(MIX+offset+i, 60, 111+i*56, w-74, 52, offset+i))
+    }
+    footer(mut out, mut n, AUDIO, 113+std.num.max(shown, 1)*56, w, offset, shown, count, lines)
+}
+
+// Two lists that open and close. The host sends 100 for each wired adapter plus
+// the number of Wi-Fi networks, where 99 means Windows refused to list them.
+priv fn connections(mut out: [Element], mut n: u64, f: Flow, w: i32, h: i32, total: i32) -> i32 {
+    let wired = total/100
+    let refused = total%100 == 99
+    let count = if refused { 0 } else { total%100 }
+    row(mut out, mut n, HEADING, 10, w, 34, NETWORK)
+    row(mut out, mut n, FOLD, 50, w, 42, 1-f.section%2)
+    let y: i32 = 94
+    if f.section%2 == 0 {
+        let plugs = std.num.min(wired, std.num.clamp((h-242)/50, 0, 4))
+        for j in 0..plugs.to_u64() { row(mut out, mut n, LINE+j.to_i32(), y+j.to_i32()*50, w, 48, j.to_i32()) }
+        if wired == 0 && h >= 292 { row(mut out, mut n, EMPTY, y, w, 40, LINE) }
+        y += if wired == 0 && h >= 292 { 42 } else { plugs*50 }
+    }
+    let open = (f.section/2)%2 == 0
+    row(mut out, mut n, FOLD+1, y+2, w, 42, if open { 1 } else { 0 })
+    y += 46
+    let offset: i32 = 0
+    let shown: i32 = 0
+    let lines = std.num.clamp((h-y-54)/46, 1, 7)
+    if open {
+        offset = std.num.clamp(f.page, 0, std.num.max(0, count-lines))
+        shown = std.num.min(lines, count-offset)
+        for j in 0..shown.to_u64() { row(mut out, mut n, WIFI+offset+j.to_i32(), y+j.to_i32()*46, w, 44, offset+j.to_i32()) }
+        if shown == 0 { row(mut out, mut n, if refused { LOCATION } else { EMPTY }, y, w, 44, WIFI) }
+        y += std.num.max(shown, 1)*46
+    }
+    footer(mut out, mut n, NETSETTINGS, y+4, w, offset, shown, if open { count } else { 0 }, lines)
 }
 
 priv fn preferences(mut out: [Element], mut n: u64, section: i32, w: i32, h: i32) -> i32 {
@@ -190,7 +249,7 @@ priv fn preferences(mut out: [Element], mut n: u64, section: i32, w: i32, h: i32
 
 @export("tb_panel")
 pub fn panel(mut out: [Element], states: [Flow], width: i32, height: i32, anchor: i32, total: i32) -> u32 {
-    if states.len() != 1 || out.len() < 48 || width < 240 || height < 270 || width > 32768 || height > 32768 || total < 0 || total > 999 { return 0 }
+    if states.len() != 1 || out.len() < 48 || width < 240 || height < 270 || width > 32768 || height > 32768 || total < 0 || total > 9999 { return 0 }
     let f = states[0]
     if f.hidden != 0 || f.panel == 0 { return 0 }
     let n: u64 = 1
@@ -199,7 +258,7 @@ pub fn panel(mut out: [Element], states: [Flow], width: i32, height: i32, anchor
         WINDOWS => 424
         PINS => 424
         PROFILE => 300
-        MEDIA => 376
+        MEDIA | SOUND | NETWORK => 376
         _ => 368
     }
     let w = if f.panel == SETTINGS { width } else { std.num.min(width-16, target) }
@@ -208,6 +267,8 @@ pub fn panel(mut out: [Element], states: [Flow], width: i32, height: i32, anchor
         PROFILE => profile_panel(mut out, mut n, w)
         TRAY => quick(mut out, mut n, f.page, w, height, total)
         MEDIA => transport(mut out, mut n, f.page, w, height, total)
+        SOUND => mixer(mut out, mut n, f.page, w, height, total)
+        NETWORK => connections(mut out, mut n, f, w, height, total)
         SETTINGS => {
             if width < 410 || height < 650 { return 0 }
             preferences(mut out, mut n, f.section, w, height)

@@ -1,4 +1,4 @@
-#include "host.hpp"
+#include "details.hpp"
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.Control.h>
@@ -197,7 +197,7 @@ static vector<BYTE> avatarBytes() {
 static std::mutex mutex;
 static std::condition_variable_any ready;
 static int request=-1;
-struct Devices { Audio sound; bool online{}; unsigned changes{}; };
+struct Devices { Audio sound; Link link; unsigned changes{}; };
 static std::jthread catalog, sessions, devices, windows;
 static bool windowsWanted{};
 static std::optional<vector<Target>> latestWindows;
@@ -228,9 +228,9 @@ bool receiveUpdate(UINT msg,Model& model) {
     } else if (msg==wmDevices && latestDevices) {
         const auto now=*std::exchange(latestDevices,std::nullopt);
         const auto sound=now.changes==audioChanges?now.sound:model.sound;
-        if (model.sound==sound && model.connected==now.online) return false;
+        if (model.sound==sound && model.link==now.link) return false;
         model.sound=sound;
-        model.connected=now.online;
+        model.link=now.link;
     } else return false;
     return true;
 }
@@ -341,8 +341,8 @@ void startDevices(HWND window) {
             if (stop.stop_requested()) break;
             const unsigned changes=audioChanges;
             const auto sound=endpoint();
-            const bool online=networkOnline();
-            deliver(window,wmDevices,latestDevices,Devices{sound,online,changes});
+            const auto link=currentLink(networkOnline());
+            deliver(window,wmDevices,latestDevices,Devices{sound,link,changes});
         }
         winrt::uninit_apartment();
     });

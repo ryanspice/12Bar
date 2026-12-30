@@ -1,6 +1,7 @@
 #pragma once
 #include "pace.hpp"
 #include "features.hpp"
+#include "details.hpp"
 #include "tray.hpp"
 
 struct NativeWindow {
@@ -47,6 +48,19 @@ struct DesktopBar {
     bool flyLate{};               // icons arrived for the open panel
     wstring tooltip;
     std::optional<Target> clicked;
+    // The window another program opens for a click on its tray icon.
+    struct Popup {
+        DWORD pid{}, until{};
+        int x{}, moves{};
+        HWND window{};
+        HWINEVENTHOOK hook{};
+    } popup;
+    void followPopup(DWORD pid,int x);
+    void popupMoved(DWORD event,HWND window);
+    void releasePopup();
+    DWORD joinAt{};
+    void changeVolume(int id,int level,bool muted);
+    void joinNetwork(size_t index);
     std::ofstream log;
     int smokeStage{}, failed{};
     Bench* bench{};  // set only by --bench, which also sets smoke
@@ -122,6 +136,8 @@ struct DesktopBar {
     void select(NativeWindow& window,int dir);
     bool keyboard(NativeWindow& window,WPARAM key);
     void smokeTest();
+    HWND stray{};         // smoke's own misplaced popup
+    DWORD smokeWait{};
     LRESULT message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp);
 };
 

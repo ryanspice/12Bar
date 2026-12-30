@@ -51,9 +51,10 @@ void DesktopBar::external(int action,const Target* target) {
         case K_OSSETTINGS: ok=openLocation(L"ms-settings:"); break;
         case K_ACCOUNT: ok=openLocation(L"ms-settings:yourinfo"); break;
         case K_DISPLAY: ok=openLocation(L"ms-settings:display"); break;
-        case K_NETWORK: ok=openLocation(L"ms-settings:network"); break;
+        case K_NETSETTINGS: ok=openLocation(L"ms-settings:network"); break;
+        case K_LOCATION: ok=openLocation(L"ms-settings:privacy-location"); break;
         case K_BLUETOOTH: ok=openLocation(L"ms-settings:bluetooth"); break;
-        case K_SOUND: case K_AUDIO: ok=openLocation(L"ms-settings:sound"); break;
+        case K_AUDIO: ok=openLocation(L"ms-settings:sound"); break;
         case K_POWER: ok=openLocation(L"ms-settings:powersleep"); break;
         case K_MIXER: ok=openLocation(L"ms-settings:apps-volume"); break;
         case K_SYSTEM_SEARCH: ok=model.query.empty()?sendShortcut('S'):openLocation(searchUri(model.query)); break;
@@ -197,14 +198,50 @@ void DesktopBar::dispatch(int id,int count) {
     if (action==K_ADD) addStation();
     else if (action>=K_REMOVE && action<K_REMOVE+100) removeStation(static_cast<size_t>(action-K_REMOVE));
     else if (action>=K_STATION && action<K_REMOVE) playStation(static_cast<size_t>(action-K_STATION));
-    else if (action && action!=K_VOLUME) external(action,stable?&*stable:nullptr);
+    else if (action>=K_SPEAKER && action<K_MIX) {
+        const auto i=static_cast<size_t>(action-K_SPEAKER);
+        if (i<model.sounds.size()) changeVolume(K_MIX+static_cast<int>(i),model.sounds[i].level,!model.sounds[i].muted);
+    }
+    else if (action>=K_LINE && action<K_WIFI) { if (!smoke) openLocation(L"ms-settings:network-ethernet"); }
+    else if (action>=K_WIFI && action<K_FOLD) joinNetwork(static_cast<size_t>(action-K_WIFI));
+    else if (action && !isVolume(action)) external(action,stable?&*stable:nullptr);
     if (old!=model.flow.panel || id==K_DISMISS || id==K_HIDE || id==K_REVEAL) syncPanel(true);
     else {
         recompute();
-        if (action==K_ADD || (action>=K_STATION && action<K_REMOVE+100)) { if (model.flow.panel) layoutFlyout(false); }
+        if (id==K_FOLD || id==K_FOLD+1 || action==K_ADD || (action>=K_STATION && action<K_REMOVE+100)) { if (model.flow.panel) layoutFlyout(false); }
         else if (model.flow.panel) draw(fly);
     }
     if (id==K_HIDE && !smoke) notice(L"Double-click the 12Bar tray icon to show it again.");
+}
+
+// Moving a slider also unmutes, as it does in Windows' own mixer.
+void DesktopBar::changeVolume(int id,int level,bool muted) {
+    level=std::clamp(level,0,100);
+    if (id==K_VOLUME) {
+        if (smoke || model.sound.level<0 || (model.sound.level==level && model.sound.muted==muted)) return;
+        model.sound=endpoint(level,model.sound.muted!=muted);
+        draw(bar);
+    } else {
+        const auto index=static_cast<size_t>(id-K_MIX);
+        if (index>=model.sounds.size()) return;
+        auto& app=model.sounds[index];
+        if (app.level==level && app.muted==muted) return;
+        app.level=level; app.muted=muted;
+        if (!smoke) setAppVolume(app.key,level,muted);
+    }
+    if (model.flow.panel) draw(fly);
+}
+
+void DesktopBar::joinNetwork(size_t index) {
+    if (index>=model.network.networks.size() || smoke) return;
+    const auto net=model.network.networks[index];
+    if (net.connected) { dispatch(K_DISMISS); openLocation(L"ms-settings:network-wifi"); return; }
+    switch (joinWifi(net)) {
+    case Joined::Working: model.joining=net.name; joinAt=ticks(); break;
+    case Joined::Failed: notice(L"Windows could not connect to "+net.name+L"."); break;
+    // Its own window asks for the password. 12Bar never sees one.
+    case Joined::NeedsWindows: dispatch(K_DISMISS); openLocation(L"ms-availablenetworks:"); break;
+    }
 }
 
 void DesktopBar::choose(int id,int dir) {
@@ -247,11 +284,8 @@ void DesktopBar::slide(NativeWindow& window,int id,int x) {
     const auto* e=window.scene.find(id);
     if (!e || !isSlider(id)) return;
     int pos=sliderPosition(*e,dip(x,window.surface.scale));
-    if (id==K_VOLUME) {
-        if (smoke || model.sound.level==(pos+5)/10) return;
-        model.sound=endpoint((pos+5)/10);
-        draw(fly); draw(bar);
-    } else {
+    if (isVolume(id)) changeVolume(id,(pos+5)/10,false);
+    else {
         int was=model.prefs[id];
         model.prefs.set(id,was,2,pos);
         if (was!=model.prefs[id]) {
@@ -289,6 +323,10 @@ void DesktopBar::context(NativeWindow& window,int id,POINT at) {
     if (result==MenuUpdate) { if (model.update.empty()) askForUpdate(); else restartToUpdate(); return; }
     if (result>=MenuIcon) { model.prefs.set(K_START_ICON,result-MenuIcon); recompute(); layoutSettings(); save(); return; }
     if (result==0) return;
+    if (result==MenuLeave) {
+        for (const auto& net:model.network.networks) if (net.connected) leaveWifi(net);
+        return;
+    }
     if (result<MenuPin) {
         if (result==K_SEARCH && model.flow.panel==K_SEARCH) { SetFocus(edit); return; }
         dispatch(result);
@@ -469,7 +507,53 @@ void DesktopBar::useIcon(unsigned token,TrayClick click,POINT at) {
     }
     if (click!=TrayClick::Hover) ++iconClicks;
     if (smoke) return;
+    if (click==TrayClick::Select || click==TrayClick::Twice) {
+        int x=at.x;
+        for (size_t i=0;i<bar.scene.count;++i) {
+            const auto& e=bar.scene.tiles[i];
+            if (const auto* own=model.railIcon(e.id); own && own->token==token) x=area.left+px(e.x+e.w/2,scale);
+        }
+        followPopup(item->pid,x);
+    }
     if (!clickTray(*item,click,at) && click!=TrayClick::Hover) notice(L"That tray icon no longer responds.");
+}
+
+// Programs place such a window beside the taskbar's edge, which is not where
+// this bar is. It belongs under the icon that was clicked.
+static DesktopBar* follower{};
+static void CALLBACK popupEvent(HWINEVENTHOOK,DWORD event,HWND window,LONG object,LONG child,DWORD,DWORD) {
+    if (follower && window && object==OBJID_WINDOW && child==CHILDID_SELF) follower->popupMoved(event,window);
+}
+void DesktopBar::releasePopup() {
+    if (popup.hook) UnhookWinEvent(popup.hook);
+    popup={};
+}
+void DesktopBar::followPopup(DWORD pid,int x) {
+    releasePopup();
+    follower=this;
+    popup.pid=pid; popup.x=x; popup.until=ticks()+4000;
+    popup.hook=SetWinEventHook(EVENT_OBJECT_DESTROY,EVENT_OBJECT_LOCATIONCHANGE,nullptr,popupEvent,pid,0,WINEVENT_OUTOFCONTEXT);
+}
+void DesktopBar::popupMoved(DWORD event,HWND window) {
+    if (closing || window==bar.handle || window==fly.handle || window==tip) return;
+    if (window==popup.window && (event==EVENT_OBJECT_DESTROY || event==EVENT_OBJECT_HIDE)) { releasePopup(); return; }
+    if ((event!=EVENT_OBJECT_SHOW && event!=EVENT_OBJECT_LOCATIONCHANGE) || (popup.window && window!=popup.window)) return;
+    RECT box{};
+    // Flyouts only. An app's ordinary window keeps the place it had.
+    const auto style=GetWindowLongPtrW(window,GWL_STYLE), extra=GetWindowLongPtrW(window,GWL_EXSTYLE);
+    if (!IsWindowVisible(window) || GetAncestor(window,GA_ROOT)!=window || !(extra&WS_EX_TOOLWINDOW) || (extra&WS_EX_TRANSPARENT) ||
+        (style&WS_THICKFRAME) || (style&WS_CAPTION)==WS_CAPTION || !GetWindowRect(window,&box)) return;
+    const int w=box.right-box.left, h=box.bottom-box.top, gap=px(8,scale);
+    if (w<px(120,scale) || h<px(90,scale)) return;
+    wchar_t name[64]{};
+    GetClassNameW(window,name,64);
+    if (!wcscmp(name,L"#32768") || !wcscmp(name,TOOLTIPS_CLASSW)) return;
+    popup.window=window;
+    const int left=std::clamp(popup.x-w/2,static_cast<int>(area.left)+gap,std::max(static_cast<int>(area.left)+gap,static_cast<int>(area.right)-w-gap));
+    const int top=std::max(static_cast<int>(area.top),std::min(static_cast<int>(area.top)+barHeight(),static_cast<int>(area.bottom)-h));
+    // A window that keeps insisting on its own place gets it.
+    if ((box.left==left && box.top==top) || ++popup.moves>120) return;
+    SetWindowPos(window,nullptr,left,top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_ASYNCWINDOWPOS);
 }
 
 void DesktopBar::select(NativeWindow& window,int dir) {
@@ -490,6 +574,12 @@ bool DesktopBar::keyboard(NativeWindow& window,WPARAM key) {
     }
     if ((key==VK_RIGHT || key==VK_LEFT) && &window==&settings && window.key>K_OPTION && window.key<K_RESET) {
         choose(window.key,key==VK_RIGHT?1:-1);
+        return true;
+    }
+    if (&window==&fly && (key==VK_LEFT || key==VK_RIGHT) && isVolume(window.key) && GetFocus()!=edit) {
+        const int step=key==VK_RIGHT?2:-2;
+        if (window.key==K_VOLUME) changeVolume(K_VOLUME,model.sound.level+step,false);
+        else if (const auto i=static_cast<size_t>(window.key-K_MIX);i<model.sounds.size()) changeVolume(window.key,model.sounds[i].level+step,false);
         return true;
     }
     if (&window==&fly && (key==VK_PRIOR || key==VK_NEXT)) {

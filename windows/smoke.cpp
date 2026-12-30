@@ -221,6 +221,55 @@ void DesktopBar::smokeTest() {
         check(IsWindowVisible(bar.handle) && IsWindowVisible(fly.handle) && model.flow.panel==K_SEARCH,"search opens over a fullscreen app");
         dispatch(K_DISMISS);
         break;
+    case 4:
+        dispatch(K_DISMISS);
+        press(bar,K_SOUND);
+        check(model.flow.panel==K_SOUND && IsWindowVisible(fly.handle),"sound opens its own panel");
+        smokeWait=ticks();
+        // What a tray program does: a flyout in the far corner of the screen.
+        stray=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TOPMOST,L"STATIC",L"Smoke flyout",WS_POPUP,area.right-500,area.bottom-420,400,300,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        followPopup(GetCurrentProcessId(),area.right-300);
+        ShowWindow(stray,SW_SHOWNOACTIVATE);
+        break;
+    case 5: {
+        if (model.listed!=K_SOUND && ticks()-smokeWait<8000) { --smokeStage; break; }
+        check(model.listed==K_SOUND,"Windows lists app volumes");
+        log<<"Apps with a volume "<<model.sounds.size()<<std::endl;
+        fly.surface.save(L"native-sound.png");
+        const int before=model.sounds.empty()?0:model.sounds[0].level;
+        if (!model.sounds.empty()) {
+            model.sounds[0].muted=false;
+            press(fly,K_SPEAKER);
+            check(model.sounds[0].muted && model.flow.panel==K_SOUND,"an app's icon mutes it and the panel stays");
+            press(fly,K_MIX);
+            check(!model.sounds[0].muted && model.sounds[0].level>30 && model.sounds[0].level<70,"an app's slider sets its volume");
+            model.sounds[0].level=before;
+        }
+        RECT box{}; GetWindowRect(stray,&box);
+        check(box.top==area.top+barHeight() && box.left>area.left && box.right<=area.right,"a tray program's flyout moves under the bar");
+        check((box.left+box.right)/2==std::min<LONG>(area.right-300,area.right-px(8,scale)-200),"and lines up with its icon");
+        SetWindowPos(stray,nullptr,area.left+5,area.top+5,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        dispatch(K_NETWORK);
+        smokeWait=ticks();
+        break;
+    }
+    case 6: {
+        if (model.listed!=K_NETWORK && ticks()-smokeWait<8000) { --smokeStage; break; }
+        RECT box{}; GetWindowRect(stray,&box);
+        check(box.top==area.top+barHeight(),"it is kept there while open");
+        DestroyWindow(stray);
+        check(model.listed==K_NETWORK && fly.scene.find(K_FOLD) && fly.scene.find(K_FOLD+1),"Windows lists connections");
+        log<<"Wired adapters "<<model.network.wired.size()<<", Wi-Fi state "<<model.network.wifi<<", networks "<<model.network.networks.size()<<", rail icon kind "<<model.link.kind<<std::endl;
+        fly.surface.save(L"native-network.png");
+        press(fly,K_FOLD);
+        check(model.flow.panel==K_NETWORK && !fly.scene.find(K_LINE),"Ethernet list folds");
+        press(fly,K_FOLD);
+        dispatch(K_DISMISS);
+        break;
+    }
+    case 7:
+        check(!popup.hook,"a closed flyout is let go");
+        [[fallthrough]];
     default:
         check(IsWindowVisible(bar.handle) && passThrough() && !model.flow.panel,"restored hit map");
         check(blood_last_trap_code()==0,"no runtime trap");

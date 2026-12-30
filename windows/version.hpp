@@ -3,10 +3,10 @@
 #define TB_MAJOR 0
 #endif
 #ifndef TB_MINOR
-#define TB_MINOR 1
+#define TB_MINOR 2
 #endif
 #ifndef TB_PATCH
-#define TB_PATCH 1
+#define TB_PATCH 0
 #endif
 #define TB_TEXT_(x) #x
 #define TB_TEXT(x) TB_TEXT_(x)

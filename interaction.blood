@@ -28,14 +28,19 @@ pub fn event(mut states: [Flow], id: i32, count: i32) -> i32 {
         f.page = std.num.clamp(std.num.clamp(f.page, 0, 998) + (if id == MORE { 1 } else { -1 })*std.num.clamp(count, 1, 9), 0, 998)
     } else if id >= PAGE_STYLE && id <= PAGE_MEDIA {
         f.section = id - PAGE_STYLE
-    } else if id == SEARCH || id == ANCHOR || id == WINDOWS || id == PINS || id == TRAY || id == PROFILE || id == MEDIA || id == SETTINGS {
+    } else if id == SEARCH || id == ANCHOR || id == WINDOWS || id == PINS || id == TRAY || id == PROFILE || id == MEDIA || id == SETTINGS || id == SOUND || id == NETWORK {
         let target = if f.panel == id && f.passive == 0 { 0 } else { id }
         close_panel(mut f)
         f.panel = target
+    } else if id == FOLD || id == FOLD+1 {
+        // The network panel keeps one bit for each closed list.
+        let bit = id-FOLD+1
+        f.section += if (f.section/bit)%2 == 0 { bit } else { -bit }
+        f.page = 0
     } else if id == EDIT || id <= 0 { return 0 }
-    else if id == VOLUME || id == MUTE || id == PLAY || id == ADD || (id >= THEME && id <= RESET) || (id >= STATION && id < REMOVE+100) {
+    else if id == VOLUME || id == MUTE || id == PLAY || id == ADD || (id >= THEME && id <= RESET) || (id >= STATION && id < FOLD) {
         effect = id
-    } else if (id >= TITLE && id <= COPILOT) || (id >= PIN && id < OPTION) {
+    } else if (id >= TITLE && id <= COPILOT) || id == NETSETTINGS || id == LOCATION || (id >= PIN && id < OPTION) {
         close_panel(mut f)
         effect = id
     }

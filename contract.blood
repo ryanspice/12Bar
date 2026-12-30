@@ -50,6 +50,8 @@ pub const PREVIOUS: i32 = 36
 pub const MORE: i32 = 37
 pub const COPILOT: i32 = 38
 pub const ADD: i32 = 39
+pub const NETSETTINGS: i32 = 40
+pub const LOCATION: i32 = 41
 pub const PIN: i32 = 1000
 pub const APP: i32 = 2000
 pub const RESULT: i32 = 3000
@@ -89,6 +91,11 @@ pub const PAGE_MEDIA: i32 = 4031
 pub const EXIT_PANEL: i32 = 4032
 pub const STATION: i32 = 4100
 pub const REMOVE: i32 = 4200
+pub const SPEAKER: i32 = 4300
+pub const MIX: i32 = 4400
+pub const LINE: i32 = 4500
+pub const WIFI: i32 = 4600
+pub const FOLD: i32 = 4700
 
 @repr(C, nopad) @derive(Copy)
 pub struct Element {

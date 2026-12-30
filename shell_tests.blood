@@ -197,7 +197,7 @@ test "mutually exclusive panels and explicit hidden state" {
 test "popover bounds, focus ring navigation and right alignment" {
     let s = Vec.filled<Flow>(1, resting())
     let out = Vec.filled<Element>(64, blank())
-    let ids: Vec<i32> = [SEARCH, ANCHOR, PROFILE, TRAY, MEDIA, WINDOWS, PINS, SETTINGS]
+    let ids: Vec<i32> = [SEARCH, ANCHOR, PROFILE, TRAY, MEDIA, SOUND, NETWORK, WINDOWS, PINS, SETTINGS]
     let widths: Vec<i32> = [390, 420, 644, 900, 1920, 3840]
     for w in widths {
         for id in ids {
@@ -319,6 +319,46 @@ test "saved links scroll below the player and acting on one keeps the panel open
     assert event(mut s, STATION+8, 0) == STATION+8 && s[0].panel == MEDIA
     assert event(mut s, REMOVE+8, 0) == REMOVE+8 && s[0].panel == MEDIA
     assert event(mut s, ADD, 0) == ADD && s[0].panel == MEDIA
+}
+
+test "every app has a volume and changing one keeps the panel open" {
+    let s = Vec.filled<Flow>(1, resting())
+    let out = Vec.filled<Element>(64, blank())
+    assert event(mut s, SOUND, 0) == 0 && s[0].panel == SOUND
+    let n = panel(mut out, s, 1920, 900, 1700, 5).to_u64()
+    assert has(out[0..n], VOLUME) && has(out[0..n], MIX+4) && has(out[0..n], SPEAKER+4) && !has(out[0..n], MORE)
+    n = panel(mut out, s, 1920, 400, 1700, 5).to_u64()
+    assert has(out[0..n], MIX+3) && !has(out[0..n], MIX+4) && has(out[0..n], MORE)
+    n = panel(mut out, s, 1920, 370, 1700, 0).to_u64()
+    assert n > 1 && has(out[0..n], EMPTY)
+    assert event(mut s, SPEAKER+4, 0) == SPEAKER+4 && s[0].panel == SOUND
+    assert event(mut s, MIX+4, 0) == MIX+4 && s[0].panel == SOUND
+    assert event(mut s, AUDIO, 0) == AUDIO && s[0].panel == 0
+}
+
+test "wired and wireless lists open and close on their own" {
+    let s = Vec.filled<Flow>(1, resting())
+    let out = Vec.filled<Element>(64, blank())
+    assert event(mut s, NETWORK, 0) == 0 && s[0].panel == NETWORK
+    let n = panel(mut out, s, 1920, 900, 1700, 203).to_u64()
+    assert has(out[0..n], LINE+1) && has(out[0..n], WIFI+2) && !has(out[0..n], EMPTY)
+    assert event(mut s, FOLD, 0) == 0 && s[0].panel == NETWORK
+    n = panel(mut out, s, 1920, 900, 1700, 203).to_u64()
+    assert !has(out[0..n], LINE) && has(out[0..n], WIFI) && has(out[0..n], FOLD+1)
+    assert event(mut s, FOLD+1, 0) == 0 && event(mut s, FOLD, 0) == 0
+    n = panel(mut out, s, 1920, 900, 1700, 203).to_u64()
+    assert has(out[0..n], LINE) && !has(out[0..n], WIFI) && has(out[0..n], FOLD+1)
+    assert event(mut s, FOLD+1, 0) == 0
+    for tall in 270..900 {
+        let k = panel(mut out, s, 1920, tall.to_i32(), 1700, 998).to_u64()
+        assert k > 1 && k < 48 && out[0].h <= tall.to_i32()
+    }
+    n = panel(mut out, s, 1920, 900, 1700, 199).to_u64()
+    assert has(out[0..n], LOCATION) && !has(out[0..n], WIFI)
+    n = panel(mut out, s, 1920, 900, 1700, 0).to_u64()
+    assert has(out[0..n], EMPTY)
+    assert event(mut s, WIFI+1, 0) == WIFI+1 && s[0].panel == NETWORK
+    assert event(mut s, NETSETTINGS, 0) == NETSETTINGS && s[0].panel == 0
 }
 
 test "settings ranges validate saved and pointer values" {

@@ -45,7 +45,7 @@ inline constexpr wchar_t appTitle[] = L"12Bar Blood";
 inline constexpr wchar_t mainClass[] = L"12Bar.Blood.Surface.v1";
 inline constexpr wchar_t profileClass[] = L"12Bar.Blood.Flyout.v1";
 inline constexpr wchar_t settingsClass[] = L"12Bar.Blood.Settings.v1";
-inline constexpr UINT wmTray=WM_APP+1, wmForeground=WM_APP+2, wmRefresh=WM_APP+3, wmMedia=WM_APP+4, wmFiles=WM_APP+5, wmAvatar=WM_APP+6, wmBar=WM_APP+7, wmOpen=WM_APP+8, wmFrame=WM_APP+9, wmIcons=WM_APP+10, wmDevices=WM_APP+11, wmWindows=WM_APP+12, wmBackdrop=WM_APP+13, wmTrayIcons=WM_APP+14, wmTitles=WM_APP+15, wmUpdate=WM_APP+16;
+inline constexpr UINT wmTray=WM_APP+1, wmForeground=WM_APP+2, wmRefresh=WM_APP+3, wmMedia=WM_APP+4, wmFiles=WM_APP+5, wmAvatar=WM_APP+6, wmBar=WM_APP+7, wmOpen=WM_APP+8, wmFrame=WM_APP+9, wmIcons=WM_APP+10, wmDevices=WM_APP+11, wmWindows=WM_APP+12, wmBackdrop=WM_APP+13, wmTrayIcons=WM_APP+14, wmTitles=WM_APP+15, wmUpdate=WM_APP+16, wmDetails=WM_APP+17;
 inline constexpr int settingsWidth=776, settingsHeight=716;
 
 struct Scene {
@@ -137,6 +137,42 @@ struct Audio {
     bool operator==(const Audio&) const = default;
 };
 
+// The connection the rail shows: this PC's own hardware, not a VPN over it.
+struct Link {
+    enum Kind { None, Ethernet, Wifi, Other } kind{};
+    bool online{};
+    int bars{};
+    wstring name;
+    bool operator==(const Link&) const = default;
+};
+struct AppSound {
+    wstring key;
+    Target face;  // name and icon. No path means Windows' own sounds.
+    int level{};
+    bool muted{}, active{};
+    bool operator==(const AppSound& o) const { return key==o.key && face.title==o.face.title && level==o.level && muted==o.muted && active==o.active; }
+};
+struct WiredPort {
+    wstring name, detail;
+    bool up{};
+    bool operator==(const WiredPort&) const = default;
+};
+struct WifiNet {
+    wstring name, profile;  // a profile means Windows remembers it
+    vector<BYTE> ssid;
+    GUID adapter{};
+    int bars{};
+    bool secured{}, connected{};
+    bool operator==(const WifiNet& o) const { return ssid==o.ssid && profile==o.profile && bars==o.bars && secured==o.secured && connected==o.connected; }
+};
+struct NetworkInfo {
+    enum Wifi { NoAdapter, Off, Refused, Ready } wifi{};
+    vector<WiredPort> wired;
+    vector<WifiNet> networks;
+    int count() const { return static_cast<int>(wired.size())*100+(wifi==Refused?99:static_cast<int>(networks.size())); }
+    bool operator==(const NetworkInfo&) const = default;
+};
+
 struct Model {
     Options prefs;
     Flow flow{};
@@ -153,6 +189,11 @@ struct Model {
     bool caretOn{true};
     Media media;
     Audio sound;
+    Link link;
+    vector<AppSound> sounds;
+    wstring output, joining;  // default speaker, and the Wi-Fi network being joined
+    NetworkInfo network;
+    int listed{};             // panel whose list has arrived
     vector<BYTE> avatar;
     wstring user, initials, time, date, weekday;
     wstring query, message, linkNote;
@@ -160,7 +201,7 @@ struct Model {
     int hover{}, focus{}, pressed{}, preview{-1}, displays{1};
     D2D1_RECT_F mica{};  // the monitor, in this surface's units
     bool held{}, away{};  // title kept in place after a click
-    bool dark{}, connected{}, reduced{}, fixture{}, loading{}, hotkey{}, framed{};
+    bool dark{}, reduced{}, fixture{}, loading{}, hotkey{}, framed{};
     float phase{1.0f};
     wstring caption() const;
     wstring stationName() const;
@@ -201,10 +242,11 @@ std::optional<vector<Target>> takeWindows();
 void serviceRequest(int kind);
 bool receiveUpdate(UINT msg,Model& model);
 void stopServices();
-enum MenuCommand { MenuPin=6001, MenuShow, MenuMinimize, MenuMaximize, MenuNew, MenuClose, MenuFolder, MenuLinks, MenuUpdate, MenuIcon=6100 };
+enum MenuCommand { MenuPin=6001, MenuShow, MenuMinimize, MenuMaximize, MenuNew, MenuClose, MenuFolder, MenuLinks, MenuUpdate, MenuLeave, MenuIcon=6100 };
 wstring label(int id);
 wstring glyph(int id);
 bool isSlider(int id);
+bool isVolume(int id);  // the PC's or an app's
 int sliderPosition(const Tile& e, int x);
 int sliderStart(const Tile& e);
 int sliderEnd(const Tile& e);

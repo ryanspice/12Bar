@@ -1,5 +1,6 @@
 #include "surface.hpp"
 #include "features.hpp"
+#include "details.hpp"
 
 void Canvas::logo(float x,float y,float size) {
     // Pane colors from 12Bar's AnimatedStartButton, including the warm lower right.
@@ -178,7 +179,7 @@ void Canvas::rail(const Tile& e) {
         if (model.dimmer) trayIcon(*model.dimmer,x,y,18*zoom);
         else symbol(L"\uE706",x,y,17,text);
         break;
-    case K_NETWORK: symbol(model.connected?L"\uE774":L"\uF384",x,y,17,text); break;
+    case K_NETWORK: symbol(linkGlyph(model.link),x,y,17,model.link.kind==Link::None?muted:text); break;
     case K_SOUND: symbol(soundIcon(model.sound),x,y,17,text); break;
     case K_CLOCK:
         if (e.w>=120) {
@@ -193,18 +194,22 @@ void Canvas::rail(const Tile& e) {
 }
 
 void Canvas::slider(const Tile& e) {
-    const float left=f(sliderStart(e)),right=f(sliderEnd(e)),y=midY(bounds(e));
-    const bool audio=e.id==K_VOLUME;
-    const int value=audio?std::max(0,model.sound.level):model.prefs[e.id];
+    const float left=f(sliderStart(e)),right=f(sliderEnd(e));
+    const bool audio=isVolume(e.id);
+    const auto* app=audio && e.id!=K_VOLUME?&model.sounds.at(static_cast<size_t>(e.id-K_MIX)):nullptr;
+    const float y=app?f(e.y+e.h)-16:midY(bounds(e));  // below the app's name
+    const int level=app?app->level:model.sound.level;
+    const bool quiet=audio && (app?app->muted:model.sound.muted);
+    const int value=audio?std::max(0,level):model.prefs[e.id];
     const int lo=audio?0:tb_range(e.id,0), hi=audio?100:tb_range(e.id,1);
     const float pos=left+(right-left)*f(value-lo)/f(hi-lo);
     fill(rect(left,y-2,right-left,4),2,rule);
-    fill(rect(left,y-2,pos-left,4),2,accent);
+    fill(rect(left,y-2,pos-left,4),2,quiet?muted:accent);
     fill(rect(pos-9,y-9,18,18),9,color(dark?0x606977:0xfefeff));
     stroke(rect(pos-9,y-9,18,18),9,rule);
     const float radius=model.hover==e.id?6.f:5.f;
-    fill(rect(pos-radius,y-radius,2*radius,2*radius),radius,accent);
-    const auto s=audio?(model.sound.level<0?L"—":std::to_wstring(value)+L"%"):model.value(e.id);
+    fill(rect(pos-radius,y-radius,2*radius,2*radius),radius,quiet?muted:accent);
+    const auto s=audio?(level<0?L"—":std::to_wstring(value)+L"%"):model.value(e.id);
     word(s,rect(right+6,y-16,f(e.x+e.w)-right-8,32),13,text,true,true);
 }
 
@@ -269,11 +274,19 @@ void Canvas::control(const Tile& e,int kind) {
             return;
         }
         word(label(e.arg),{r.left+7,r.top,r.right-8,r.bottom},19,text,true);
+        if (e.arg==K_SOUND) word(model.output,rect(r.left+75,r.top,r.right-r.left-83,f(e.h)),13,muted,false,true);
+        if (e.arg==K_NETWORK) word(model.link.online?L"Internet access":L"No internet",rect(r.right-157,r.top,150,f(e.h)),13,muted,false,true);
         if (e.arg==K_MEDIA) word(model.linkNote,rect(r.right-157,r.top,150,f(e.h)),13,muted,false,true);
         if (e.arg==K_TRAY) word(model.date,rect(r.right-79,r.top,75,f(e.h)),13,muted,false,true);
         return;
     }
     if (e.id==K_EMPTY) {
+        if (kind==K_SOUND || kind==K_NETWORK) {
+            const auto state=model.network.wifi;
+            word(model.listed!=kind?L"One moment…":kind==K_SOUND?L"No app is using sound":e.arg==K_LINE?L"No Ethernet adapter in this PC":
+                state==NetworkInfo::NoAdapter?L"No Wi-Fi adapter in this PC":state==NetworkInfo::Off?L"Wi-Fi is turned off":L"Looking for networks…",r,14,muted,false,true);
+            return;
+        }
         word(kind==K_PINS?L"No pinned apps":kind==K_WINDOWS?L"No open windows":kind==K_TRAY?L"Drag tray icons here to tuck them away":kind==K_MEDIA?L"Links you add appear here":L"No local matches",r,14,muted,false,true);
         return;
     }
@@ -287,7 +300,8 @@ void Canvas::control(const Tile& e,int kind) {
     const bool selected=e.id==model.focus;
     const bool tile=(kind==K_TRAY || kind==K_ANCHOR) && e.arg==1;
     if (e.id==K_PLAY || tile || e.id==K_ACCOUNT) fill(r,12,e.id==K_START?selection:color(dark?0x526079:0xffffff,dark?.30f:.65f));
-    if (hot || selected || e.id==model.pressed) fill(r,9,(selected || e.id==model.pressed)?selection:hover);
+    const bool still=isVolume(e.id) || (e.id>=K_LINE && e.id<K_WIFI);
+    if ((hot && !still) || selected || (e.id==model.pressed && !still)) fill(r,9,(selected || e.id==model.pressed)?selection:hover);
     if (selected) stroke(inset(r,.75f),9,accent,1.25f);
     if (const auto* icon=model.icon(e.id)) {
         if (icon->token==model.carried) { fill(r,9,selection); stroke(inset(r,.75f),9,accent,1.25f); }
@@ -330,6 +344,51 @@ void Canvas::control(const Tile& e,int kind) {
         word(label(e.id),{r.left+70,y+1,r.right-8,y+23},12.5f,muted);
     } else if (e.id==K_MUTE) symbol(soundIcon(model.sound),x,y,19,text);
     else if (e.id==K_VOLUME) slider(e);
+    else if (e.id>=K_SPEAKER && e.id<K_LINE) {
+        const auto index=static_cast<size_t>((e.id-K_SPEAKER)%100);
+        if (index>=model.sounds.size()) return;
+        const auto& app=model.sounds[index];
+        if (e.id>=K_MIX) {
+            word(app.face.title,{r.left+1,r.top+3,r.right-8,r.top+25},13.5f,app.muted?muted:text,app.active);
+            slider(e);
+            return;
+        }
+        if (app.face.path.empty()) symbol(L"\uE770",x,y,20,text);
+        else picture(&app.face,x,y,26);
+        if (app.muted) {
+            fill(rect(x+3,y+3,18,18),9,color(dark?0x1a2230:0xf4f8ff));
+            symbol(glyph(K_MUTE),x+12,y+12,11,text);
+        }
+    } else if (e.id==K_FOLD || e.id==K_FOLD+1) {
+        const bool wired=e.id==K_FOLD;
+        const auto& net=model.network;
+        const auto joined=std::find_if(net.networks.begin(),net.networks.end(),[](const WifiNet& n){return n.connected;});
+        const bool on=wired?std::any_of(net.wired.begin(),net.wired.end(),[](const WiredPort& p){return p.up;}):joined!=net.networks.end();
+        const wstring state=model.listed!=kind?L"":on?(wired?wstring(L"Connected"):joined->name):!wired && net.wifi==NetworkInfo::NoAdapter?L"No adapter":
+            !wired && net.wifi==NetworkInfo::Off?L"Off":L"Not connected";
+        fill(r,9,color(dark?0x526079:0xffffff,dark?.24f:.55f));
+        symbol(glyph(e.id),r.left+23,y,17,on?accent:text);
+        word(label(e.id),{r.left+46,r.top,r.left+130,r.bottom},14.5f,text,true);
+        word(state,{r.left+134,r.top,r.right-38,r.bottom},13,muted);
+        symbol(e.arg?L"\uE70E":L"\uE70D",r.right-20,y,11,muted);
+    } else if (e.id>=K_LINE && e.id<K_WIFI) {
+        const auto index=static_cast<size_t>(e.id-K_LINE);
+        if (index>=model.network.wired.size()) return;
+        const auto& port=model.network.wired[index];
+        if (hot) fill(r,9,hover);
+        fill(rect(r.left+19,y-4,8,8),4,port.up?color(dark?0x5fd38a:0x1f9d55):muted);
+        word(port.name,{r.left+46,y-21,r.right-6,y+2},13.5f,text,port.up);
+        word(port.detail,{r.left+46,y+1,r.right-6,y+20},12,muted);
+    } else if (e.id>=K_WIFI && e.id<K_FOLD) {
+        const auto index=static_cast<size_t>(e.id-K_WIFI);
+        if (index>=model.network.networks.size()) return;
+        const auto& net=model.network.networks[index];
+        symbol(linkGlyph({Link::Wifi,true,net.bars,{}}),r.left+23,y,17,net.connected?accent:text);
+        word(net.name,{r.left+46,r.top,r.right-112,r.bottom},13.5f,text,net.connected);
+        word(net.connected?L"Connected":net.name==model.joining?L"Connecting…":!net.profile.empty()?L"Saved":net.secured?L"":L"Open",
+            {r.right-108,r.top,r.right-32,r.bottom},12,muted,false,true);
+        if (net.secured) symbol(L"\uE72E",r.right-18,y,11,muted);
+    }
     else if (e.id==K_PREVIOUS || e.id==K_MORE) symbol(glyph(e.id),x,y,15,text);
     else {
         if (e.id==K_SETTINGS) logo(r.left+23,y,17);

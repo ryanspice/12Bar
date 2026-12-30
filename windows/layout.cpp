@@ -36,7 +36,7 @@ void DesktopBar::create() {
     model.updateClock();
     model.refreshWindows(GetForegroundWindow());
     model.sound=endpoint();
-    model.connected=networkOnline();
+    model.link=currentLink(networkOnline());
     registerWindow(mainClass);
     registerWindow(profileClass);
     registerWindow(settingsClass);
@@ -98,6 +98,7 @@ void DesktopBar::dispose() {
     closing=true; ready=false;
     if (foregroundHook) UnhookWinEvent(foregroundHook);
     if (model.hotkey) UnregisterHotKey(bar.handle,1);
+    releasePopup();
     pacer.stop();  // before the window it posts to
     if (bar.handle) KillTimer(bar.handle,heartbeat);
     if (trayAdded) Shell_NotifyIconW(NIM_DELETE,&icon);
@@ -115,6 +116,7 @@ void DesktopBar::dispose() {
     stopTitles();
     stopUpdates();
     stopServices();
+    stopDetails();
 }
 
 void DesktopBar::trayIcon() {
@@ -364,7 +366,8 @@ void DesktopBar::layoutFlyout(bool activate) {
     if (target) anchor=px(target->x+target->w/2,scale);
     if (const auto* close=searching?bar.scene.find(K_DISMISS):nullptr; close && target) anchor=px((target->x+close->x+close->w)/2,scale);
     if (tucked) model.flow.page=railIcons();
-    fly.scene.popup(model.flow,width,budget,dip(anchor,panelScale),static_cast<int>(tucked?model.tray.size():model.flow.panel==K_MEDIA?model.prefs.stations.size():model.results.size()));
+    fly.scene.popup(model.flow,width,budget,dip(anchor,panelScale),static_cast<int>(tucked?model.tray.size():model.flow.panel==K_MEDIA?model.prefs.stations.size():
+        model.flow.panel==K_SOUND?model.sounds.size():model.flow.panel==K_NETWORK?static_cast<size_t>(model.network.count()):model.results.size()));
     if (!fly.scene.count) {
         tb_event(&model.flow,1,K_DISMISS,0);
         ShowWindow(fly.handle,SW_HIDE);
@@ -444,6 +447,8 @@ void DesktopBar::syncPanel(bool activate) {
         SendMessageW(edit,EM_SETLIMITTEXT,link?1100:256,0);
         SendMessageW(edit,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(link?L"Paste a link to add":L"Search apps, windows and files"));
         model.linkNote.clear();
+        model.listed=0;
+        watchDetails(bar.handle,model.flow.panel==K_SOUND || model.flow.panel==K_NETWORK?model.flow.panel:0);
         linger=false;
         oldPanel=model.flow.panel;
         model.search();

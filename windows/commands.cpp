@@ -34,7 +34,11 @@ wstring label(int id) {
     case K_POWER: return L"Power";
     case K_MIXER: return L"Volume mixer";
     case K_MUTE: return L"Mute";
-    case K_AUDIO: return L"Sound settings";
+    case K_AUDIO: return L"Output and sound settings";
+    case K_NETSETTINGS: return L"Network settings";
+    case K_LOCATION: return L"Turn on location to list Wi-Fi";
+    case K_FOLD: return L"Ethernet";
+    case K_FOLD+1: return L"Wi-Fi";
     case K_VOLUME: return L"Volume";
     case K_SYSTEM_SEARCH: return L"Search Windows";
     case K_OPEN_VIDEO: return L"Open selected link";
@@ -94,7 +98,10 @@ wstring glyph(int id) {
     case K_NETWORK: return L"\uE701";
     case K_SOUND: case K_VOLUME: return L"\uE767";
     case K_DISPLAY: case K_PAGE_SHELL: return L"\uE7F4";
-    case K_OSSETTINGS: return L"\uE713";
+    case K_OSSETTINGS: case K_NETSETTINGS: case K_AUDIO: return L"\uE713";
+    case K_LOCATION: return L"\uE707";
+    case K_FOLD: return L"\uE839";
+    case K_FOLD+1: return L"\uE701";
     case K_SETTINGS: return L"\uE771";
     case K_DESKTOP: return L"\uE8A5";
     case K_EXPLORER: return L"\uE8B7";
@@ -138,10 +145,11 @@ wstring Model::describe(int id) const {
     }
     switch (id) {
     case K_SEARCH: return hotkey?L"Search apps, files and windows  ·  Ctrl+Alt+Space":L"Search apps, files and windows";
-    case K_SOUND: return sound.level<0?L"Open sound settings":(sound.muted?L"Muted  ·  ":L"Volume  ·  ")+std::to_wstring(sound.level)+L"%";
+    case K_SOUND: return sound.level<0?L"No sound output":(sound.muted?L"Muted  ·  ":L"Volume  ·  ")+std::to_wstring(sound.level)+L"%";
     case K_PLAY: return !media.available?L"Play  ·  "+stationName():wstring(media.playing?L"Pause":L"Play");
     case K_MEDIA: return media.title.empty()?stationName():media.title;
-    case K_NETWORK: return connected?L"Connected  ·  Network settings":L"Network settings";
+    case K_NETWORK: return link.kind==Link::None?L"Not connected":link.kind==Link::Other?L"Connected":
+        (link.kind==Link::Wifi?L"Wi-Fi":L"Ethernet")+(link.name.empty() || link.name==L"Ethernet"?wstring():L"  ·  "+link.name)+(link.online?L"":L"  ·  No internet");
     case K_PROFILE: return user;
     case K_ANCHOR: return L"Launcher  ·  Hold here to see all windows";
     case K_TRAY: return L"Tray icons and quick settings";
@@ -149,9 +157,10 @@ wstring Model::describe(int id) const {
     }
 }
 
-bool isSlider(int id) { return id==K_VOLUME || (id>=K_SCALE && id<=K_OPACITY) || id==K_HEIGHT || id==K_EDGE; }
-int sliderStart(const Tile& e) { return e.x+(e.id==K_VOLUME?10:std::min(e.w/2,212)); }
-int sliderEnd(const Tile& e) { return e.x+e.w-(e.id==K_VOLUME?59:82); }
+bool isVolume(int id) { return id==K_VOLUME || (id>=K_MIX && id<K_LINE); }
+bool isSlider(int id) { return isVolume(id) || (id>=K_SCALE && id<=K_OPACITY) || id==K_HEIGHT || id==K_EDGE; }
+int sliderStart(const Tile& e) { return e.x+(isVolume(e.id)?10:std::min(e.w/2,212)); }
+int sliderEnd(const Tile& e) { return e.x+e.w-(isVolume(e.id)?59:82); }
 int sliderPosition(const Tile& e,int x) {
     const int first=sliderStart(e), last=sliderEnd(e);
     return 1000*(std::clamp(x,first,last)-first)/std::max(last-first,1);
@@ -264,7 +273,7 @@ vector<MenuNode> contextMenu(const Model& model,int id) {
         if (t.hwnd) { line(m); windowEntries(m,t); }
     } else if (id==K_SOUND || id==K_TRAY || id==K_DISPLAY || id==K_NETWORK) {
         entry(m,K_MUTE,model.sound.muted?L"Unmute":L"Mute",model.sound.level>=0,glyph(K_MUTE));
-        for (int item:{K_MIXER,K_AUDIO,K_DISPLAY,K_NETWORK,K_BLUETOOTH,K_TRAY}) entry(m,item,label(item),true,glyph(item));
+        for (int item:{K_MIXER,K_AUDIO,K_DISPLAY,K_NETSETTINGS,K_BLUETOOTH,K_TRAY}) entry(m,item,label(item),true,glyph(item));
     } else if (id==K_MEDIA || id==K_PLAY) {
         entry(m,K_PLAY,model.describe(K_PLAY),true,glyph(K_PLAY));
         if (model.media.available && !model.prefs.stations.empty()) entry(m,K_OPEN_VIDEO,label(K_OPEN_VIDEO),true,glyph(K_OPEN_VIDEO));
@@ -273,6 +282,10 @@ vector<MenuNode> contextMenu(const Model& model,int id) {
         const int index=(id-K_STATION)%100;
         entry(m,K_STATION+index,L"Play",true,glyph(K_PLAY));
         entry(m,K_REMOVE+index,L"Remove from list",true,L"\uE74D");
+    } else if (id>=K_WIFI && id<K_FOLD && static_cast<size_t>(id-K_WIFI)<model.network.networks.size()) {
+        if (model.network.networks[static_cast<size_t>(id-K_WIFI)].connected) entry(m,MenuLeave,L"Disconnect",true,L"\uE8BB");
+        else entry(m,id,L"Connect",true,glyph(K_FOLD+1));
+        entry(m,K_NETSETTINGS,label(K_NETSETTINGS),true,glyph(K_NETSETTINGS));
     } else if (id==K_PROFILE) {
         entry(m,K_ACCOUNT,label(K_ACCOUNT),true,glyph(K_ACCOUNT));
         entry(m,K_OSSETTINGS,label(K_OSSETTINGS),true,glyph(K_OSSETTINGS));

@@ -11,7 +11,21 @@ static Model example(bool dark) {
     m.dark=dark;
     m.user=L"Alex Morgan"; m.initials=L"AM";
     m.time=L"5:12 PM"; m.date=L"Dec 29"; m.weekday=L"Tue";
-    m.sound={64,false}; m.connected=true;
+    m.sound={64,false};
+    m.link=dark?Link{Link::Ethernet,true,0,L"Ethernet"}:Link{Link::Wifi,true,3,L"Harbour"};
+    m.output=L"Speakers";
+    const auto sounds=[](const wchar_t* key,const wchar_t* title,const wchar_t* path,int level,bool muted,bool active) {
+        return AppSound{key,{title,path,path,nullptr,0,Source::Program},level,muted,active};
+    };
+    m.sounds={sounds(L"a",L"File Explorer",L"C:\\Windows\\explorer.exe",100,false,false),sounds(L"b",L"Notepad",L"C:\\Windows\\System32\\notepad.exe",45,false,true),
+        sounds(L"c",L"A program with a rather long descriptive name",L"C:\\Windows\\System32\\mspaint.exe",70,true,false),sounds(L"*system",L"System sounds",L"",30,false,false)};
+    m.network.wifi=NetworkInfo::Ready;
+    m.network.wired={{L"Ethernet",L"Connected  ·  1 Gbps  ·  192.168.1.20",true},{L"Ethernet 2",L"Not connected",false}};
+    const auto wifi=[](const wchar_t* name,int bars,bool secured,bool saved,bool connected) {
+        WifiNet n; n.name=name; for (auto* c=name;*c;++c) n.ssid.push_back(static_cast<BYTE>(*c)); n.profile=saved?name:L""; n.bars=bars; n.secured=secured; n.connected=connected; return n;
+    };
+    m.network.networks={wifi(L"Harbour",3,true,true,!dark),wifi(L"Harbour 5G",4,true,true,false),wifi(L"Neighbour with a very long network name",2,true,false,false),wifi(L"Cafe guest",1,false,false,false)};
+    m.listed=K_SOUND;
     wchar_t dir[MAX_PATH]{};
     GetWindowsDirectoryW(dir,MAX_PATH);
     const fs::path root(dir);
@@ -93,14 +107,14 @@ int verify() {
         }
         report<<"PASS "<<(dark?"dark":"light")<<" frame and pointer coverage"<<std::endl;
         m.prefs.set(K_OFFSET_X,0);
-        for (int id:{K_SEARCH,K_WINDOWS,K_PINS,K_ANCHOR,K_PROFILE,K_TRAY,K_MEDIA,K_SETTINGS}) {
+        for (int id:{K_SEARCH,K_WINDOWS,K_PINS,K_ANCHOR,K_PROFILE,K_TRAY,K_MEDIA,K_SOUND,K_NETWORK,K_SETTINGS}) {
             tb_event(&m.flow,1,id,0);
             m.search();
             for (int w:{390,800,1366,1920}) {
                 int width=id==K_SETTINGS?settingsWidth:w;
                 bar.layout(m.view(w,768,title));
                 if (id==K_TRAY) m.flow.page=static_cast<int>(std::count_if(bar.tiles.begin(),bar.tiles.begin()+static_cast<ptrdiff_t>(bar.count),[](const Tile& t){return t.id>=K_ICON;}));
-                fly.popup(m.flow,width,settingsHeight,w/2,static_cast<int>(id==K_TRAY?m.tray.size():id==K_MEDIA?m.prefs.stations.size():m.results.size()));
+                fly.popup(m.flow,width,settingsHeight,w/2,static_cast<int>(id==K_TRAY?m.tray.size():id==K_MEDIA?m.prefs.stations.size():id==K_SOUND?m.sounds.size():id==K_NETWORK?static_cast<size_t>(m.network.count()):m.results.size()));
                 check(fly.count>1 && fly.tiles[0].w+fly.tiles[0].arg<=width,"panel screen bounds");
                 for (size_t i=1;i<fly.count;++i) {
                     auto& e=fly.tiles[i];

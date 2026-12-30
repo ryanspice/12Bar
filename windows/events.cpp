@@ -208,6 +208,8 @@ void DesktopBar::tick() {
         const bool on=!blink || blink==INFINITE || ((now-caretAt)/blink)%2==0;
         if (on!=std::exchange(model.caretOn,on)) { touch(K_EDIT); pacer.run(); }
     }
+    if (popup.hook && (popup.window?!IsWindowVisible(popup.window):due(now,popup.until))) releasePopup();
+    if (!model.joining.empty() && due(now,joinAt+15000)) { model.joining.clear(); if (model.flow.panel==K_NETWORK) draw(fly); }
     point(now);
     if (dwelling()) pacer.run();
     pulse();
@@ -232,7 +234,7 @@ void DesktopBar::point(DWORD now) {
         if (GetCursorPos(&pt) && GetWindowRect(fly.handle,&box) && PtInRect(&box,pt)) target=K_EDIT;
     }
     const auto hidden=model.flow.hidden;
-    const bool change=tb_step(&model.flow,1,target,dt,model.prefs[K_AUTO_HIDE] && !showSettings?1:0)!=0;
+    const bool change=tb_step(&model.flow,1,target,dt,model.prefs[K_AUTO_HIDE] && !showSettings && !popup.window?1:0)!=0;
     if (change) {
         if (hidden!=model.flow.hidden) geometry();
         syncPanel(false);
@@ -366,6 +368,17 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if (changed) { save(); draw(bar); if (model.flow.panel) draw(fly); }
         return 0;
     }
+    case wmDetails:
+        if (!main) return 0;
+        // Rows hold still while one of them is being used.
+        if (drag || fly.pressed) return 0;
+        {
+            const bool first=model.listed!=model.flow.panel;
+            const bool fresh=takeDetails(model);
+            if (std::any_of(model.network.networks.begin(),model.network.networks.end(),[&](const WifiNet& n){return n.connected && n.name==model.joining;})) model.joining.clear();
+            if ((fresh || first) && model.listed==model.flow.panel) layoutFlyout(false);
+        }
+        return 0;
     case wmUpdate: if (main) updateNews(); return 0;
     case wmTrayIcons: if (main) trayChanged(); return 0;
     case wmForeground: refresh(); return 0;
@@ -459,7 +472,7 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         const int moving=drag;
         drag=window.pressed=0;
         if (GetCapture()==hwnd) ReleaseCapture();
-        if (moving && moving!=K_VOLUME) save();
+        if (moving && !isVolume(moving)) save();
         const unsigned token=grabbed;
         const bool carried=carrying;
         dropIcon();
@@ -507,6 +520,10 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         ScreenToClient(hwnd,&p);
         int id=window.pick(p);
         if (prefs && isSlider(id)) choose(id,amount);
+        else if (id>=K_SPEAKER && id<K_LINE) {
+            const auto i=static_cast<size_t>((id-K_SPEAKER)%100);
+            if (i<model.sounds.size()) changeVolume(K_MIX+static_cast<int>(i),model.sounds[i].level+amount*2,model.sounds[i].muted);
+        }
         else if ((id==K_SOUND || id==K_VOLUME || id==K_MEDIA || id==K_PLAY || id==K_MUTE) && !smoke) {
             if (model.sound.level>=0) {
                 model.sound=endpoint(std::clamp(model.sound.level+amount*2,0,100));
@@ -517,7 +534,7 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             // Scroll from the rows on screen, not from a page past the end.
             for (size_t i=0;i<fly.scene.count;++i) {
                 const auto& e=fly.scene.tiles[i];
-                if ((e.id>=K_RESULT && e.id<K_OPTION) || (e.id>=K_STATION && e.id<K_REMOVE)) { model.flow.page=e.arg; break; }
+                if ((e.id>=K_RESULT && e.id<K_OPTION) || (e.id>=K_STATION && e.id<K_REMOVE) || (e.id>=K_SPEAKER && e.id<K_MIX) || (e.id>=K_WIFI && e.id<K_FOLD)) { model.flow.page=e.arg; break; }
             }
             dispatch(amount>0?K_PREVIOUS:K_MORE,3);
         }
