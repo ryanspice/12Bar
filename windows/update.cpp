@@ -74,11 +74,14 @@ static std::optional<UpdateNews> news;
 static std::jthread worker;
 
 // Blocks this worker only, and lets 12Bar close without waiting for the network.
+// Asks for the status, because an operation can be waited on just once.
 template<class Operation>
 static auto finish(Operation work,std::stop_token stop,int seconds) {
     const double until=clockMs()+seconds*1000.;
-    while (work.wait_for(std::chrono::milliseconds(200))==wf::AsyncStatus::Started)
+    while (work.Status()==wf::AsyncStatus::Started) {
         if (stop.stop_requested() || clockMs()>until) { work.Cancel(); throw winrt::hresult_canceled(); }
+        Sleep(50);
+    }
     return work.GetResults();
 }
 static web::HttpClient client() {
@@ -138,6 +141,25 @@ static UpdateNews check(wstring& staged,std::stop_token stop) {
         staged=version;
         return {UpdateNews::Ready,version};
     } catch (const winrt::hresult_error&) { return {UpdateNews::Failed,{}}; }
+}
+
+int checkUpdates() {
+    std::ofstream report("update.txt");
+    int result=8;
+    std::thread([&] {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        try {
+            const auto http=client();
+            const auto found=readRelease(wstring{finish(http.GetStringAsync(wf::Uri(latest)),{},30)});
+            report<<"Running " TB_VERSION ", newest "<<(found?winrt::to_string(versionText(found->version)):"unreadable")<<std::endl;
+            if (found && fetch(http,found->library,libraryName,{}) && fetch(http,found->program,programName,{}) && starts(fs::current_path()/programName)) {
+                report<<"PASS downloaded, verified and started"<<std::endl;
+                result=0;
+            }
+        } catch (const winrt::hresult_error& e) { report<<"FAIL "<<winrt::to_string(e.message())<<std::endl; }
+        winrt::uninit_apartment();
+    }).join();
+    return result;
 }
 
 // What the previous update left. The old copy can still be closing at first.

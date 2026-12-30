@@ -1,5 +1,6 @@
 #include "features.hpp"
 #include "tray.hpp"
+#include "update.hpp"
 #include <roapi.h>
 
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR cmd,int) {
@@ -14,7 +15,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR cmd,int) {
     int result=1;
     try {
         initGraphics();
-        result=wcscmp(cmd,L"--ready")==0?0:probe?checkTray():check?verify():run(smoke,bench);
+        result=wcscmp(cmd,L"--ready")==0?0:wcscmp(cmd,L"--update-check")==0?checkUpdates():probe?checkTray():check?verify():run(smoke,bench);
     } catch (const std::exception& e) {
         if (probe || check || smoke || bench) std::ofstream("verification.txt",std::ios::app)<<"Exception "<<e.what()<<"\n";
         else MessageBoxA(nullptr,e.what(),"12Bar Blood",MB_ICONERROR);

@@ -30,6 +30,12 @@ try {
     $ready=Start-Process -FilePath "$Work\12Bar-Blood.exe" -ArgumentList '--ready' -WorkingDirectory $Work -PassThru
     if (!$ready.WaitForExit(20000) -or $ready.ExitCode -ne 0) { throw 'The build does not start, so no installed copy would accept it.' }
 
+    # An updater that cannot read GitHub would strand every copy that has it.
+    $live=[IO.Directory]::CreateDirectory("$Work\live-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
+    $check=Start-Process -FilePath "$Work\12Bar-Blood.exe" -ArgumentList '--update-check' -WorkingDirectory $live -PassThru
+    if (!$check.WaitForExit(120000) -or $check.ExitCode -ne 0) { throw "The update check failed. See $live\update.txt" }
+    Get-Content -LiteralPath "$live\update.txt"
+
     # The updater reads the first two. The zip is for a first install.
     $zip="$Work\12Bar-Blood-$tag.zip"
     Compress-Archive -Force -DestinationPath $zip -LiteralPath "$Work\12Bar-Blood.exe","$Work\twelve.dll","$PSScriptRoot\THIRD-PARTY.txt"

@@ -192,7 +192,7 @@ void DesktopBar::tick() {
         if (model.prefs[K_TASKBAR]) applyTaskbar();
         if ((model.dimmer && !IsWindow(model.dimmer->window)) || std::any_of(model.tray.begin(),model.tray.end(),[](const TrayIcon& t){return !IsWindow(t.window);})) trayChanged();
         if (model.updateClock()) draw(bar);
-        if (!model.update.empty() && model.prefs[K_UPDATES] && !model.flow.panel && !showSettings && !fullscreen && idleFor(180000)) restartToUpdate();
+        if (!model.update.empty() && model.prefs[K_UPDATES] && !model.flow.panel && !showSettings && !fullscreen && idleFor(TB_AWAY_MS)) restartToUpdate();
     }
     if (model.loading && now-playAt>=3500) {
         model.loading=false;

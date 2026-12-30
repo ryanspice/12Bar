@@ -9,6 +9,11 @@ struct Asset { wstring url, sha256; uint64_t size{}; };
 struct Release { std::array<int,3> version{}; Asset program, library; };
 inline constexpr std::array<int,3> ownVersion{TB_MAJOR,TB_MINOR,TB_PATCH};
 
+// How long nobody has touched the PC before an update restarts the bar.
+#ifndef TB_AWAY_MS
+#define TB_AWAY_MS 180000
+#endif
+
 std::optional<std::array<int,3>> parseVersion(const wstring& tag);
 wstring versionText(const std::array<int,3>& v);
 std::optional<Release> readRelease(const wstring& json);  // nothing unless complete and from this repository
@@ -22,5 +27,6 @@ void stopUpdates();
 
 // Puts files from one folder in place of another's, or leaves all as they were.
 bool swapFiles(const fs::path& staged,const fs::path& home,const vector<std::pair<wstring,wstring>>& names);
+int checkUpdates();                             // --update-check, downloads the newest release into this folder
 bool installUpdate();                           // after the bar has closed
 bool relaunch(bool updated);
