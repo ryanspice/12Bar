@@ -190,7 +190,7 @@ struct NetworkInfo {
 
 // A step the person can approve with one click. Only these exist.
 struct Step {
-    enum Kind { None, NewWindow, Left, Right, Maximize, Minimize, Close, Switch, Open, Check, Finish } kind{};
+    enum Kind { None, NewWindow, Left, Right, Maximize, Minimize, Close, Switch, Open } kind{};
     wstring name;  // the window or program for Switch and Open
     bool operator==(const Step&) const = default;
 };
@@ -203,7 +203,7 @@ struct Chat {
     vector<Turn> turns;
     vector<Step> steps;
     Target subject;       // the window in front when the panel opened
-    wstring app, selection, model;
+    wstring app, selection, model, progress;  // what the running request is doing
     wstring question, draft, check;  // a Together round
     int mode{};           // Instant, Dot, Together
     int stage{};          // of a Together round: 1 drafting, 2 checking, 3 finishing

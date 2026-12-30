@@ -35,7 +35,7 @@ static Model example(bool dark) {
     m.chat.turns={{0,L"What is a good way to sort this folder?"},{1,L"Group by year first, then by project. Dated names such as 2026-12-30 sort correctly on their own, so you can drop the extra folders for months.\n\nI can put the window beside your notes if that helps."},
         {0,L"Yes, on the left"},{1,L"Click below to move it."}};
     m.chat.steps={{Step::Left,{}},{Step::Open,L"Notepad"}};
-    m.chat.asking=!dark; m.chat.since=0;
+    m.chat.asking=!dark; m.chat.since=0; m.chat.progress=L"Instant is answering";
     wchar_t dir[MAX_PATH]{};
     GetWindowsDirectoryW(dir,MAX_PATH);
     const fs::path root(dir);

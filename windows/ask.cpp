@@ -94,6 +94,7 @@ static std::jthread worker;
 static HWND listener{};
 static std::optional<AskJob> next;
 static bool warming{}, busy{}, forget{};
+static wstring warmDot;
 static std::atomic<bool> cancelled{};
 static std::optional<AskNews> latest;
 
@@ -314,7 +315,7 @@ public:
                 throw Trouble{L"That answer took too long and was stopped."};
             }
             const bool more=pump(0,nullptr);
-            if (changed && clockMs()-shown>=40) { shown=clockMs(); changed=false; tell({AskNews::Writing,live,title}); }
+            if (changed && clockMs()-shown>=40) { shown=clockMs(); changed=false; tell({AskNews::Writing,live,title,{}}); }
             if (!more) Sleep(8);
         }
         if (field(turnEnd,L"status")!=L"completed") {
@@ -323,16 +324,120 @@ public:
             throw Trouble{why.empty()?L"Codex could not answer.":L"Codex: "+excerpt(why,240)};
         }
         if (job.alone) thread.clear();
-        return {AskNews::Done,live,title};
+        return {AskNews::Done,live,title,{}};
+    }
+};
+
+static wstring dotCommand(const wstring& caller) {
+    const fs::path script(caller);
+    const auto python=script.parent_path()/L".venv"/L"Scripts"/L"python.exe";
+    std::error_code ec;
+    if (!fs::is_regular_file(script,ec) || !fs::is_regular_file(python,ec)) return {};
+    return L"\""+python.wstring()+L"\" -B \""+script.wstring()+L"\"";
+}
+
+// Opening Dot's room takes several seconds, so one run of the script keeps it
+// open for every question asked while the panel is in use.
+class DotRoom {
+    Child run;
+    bool spoke{}, ready{}, single{};  // single: this script only takes one question per run
+    static constexpr wchar_t inUse[]=L"Dot's room is in use somewhere else. Nothing was sent.";
+
+    // 1 with a message, 0 when nothing is waiting, -1 once the script has gone.
+    int next(JsonObject& message) {
+        std::string line;
+        for (int state=0;(state=run.line(line))!=0;) {
+            if (state<0) return -1;
+            if (JsonObject::TryParse(winrt::to_hstring(line),message)) { spoke=true; return 1; }
+        }
+        return 0;
+    }
+    static int code(const JsonObject& message) { return static_cast<int>(message.GetNamedNumber(L"code",3)); }
+public:
+    bool open() const { return run.open(); }
+    // Lets the script give the room back. Ending it at once would keep others out for a minute.
+    void close() { if (run.open()) { run.endInput(); run.exitCode(2500); run.close(); } }
+    ~DotRoom() { close(); }
+    void warm(const wstring& caller) {
+        idle();
+        const auto command=dotCommand(caller);
+        if (single || run.open() || command.empty()) return;
+        spoke=ready=false;
+        run.start(command+L" --cortana-session",fs::path(caller).parent_path());
+    }
+    void idle() {
+        JsonObject message{nullptr};
+        while (run.open()) {
+            const int state=next(message);
+            if (!state) return;
+            const auto now=state>0?field(message,L"state"):L"closed";
+            if (now==L"ready") ready=true;
+            // A script that said nothing at all does not know sessions.
+            if (now==L"closed") { single|=!spoke; run.close(); }
+        }
+    }
+    // Nothing if the script has to be run once per question.
+    std::optional<AskNews> ask(const wstring& caller,const wstring& id,const wstring& text,const wstring& image) {
+        for (int attempt=0;attempt<2;++attempt) {
+            warm(caller);
+            if (single) return {};
+            if (!run.open()) throw Trouble{L"Dot's caller could not start. Nothing was sent."};
+            JsonObject message{nullptr};
+            if (!ready) tell({AskNews::Writing,{},{},L"Opening Dot's room"});
+            for (const double until=clockMs()+200000;!ready;) {
+                const int state=next(message);
+                if (state<0) { const bool knows=spoke; run.close(); if (!knows) { single=true; return {}; } throw Trouble{L"Dot's room did not open. Nothing was sent."}; }
+                if (state && field(message,L"state")==L"ready") ready=true;
+                if (state && field(message,L"state")==L"closed") {
+                    const int why=code(message);
+                    run.close();
+                    throw Trouble{why==2?inUse:L"Dot's room did not open. Nothing was sent."};
+                }
+                if (cancelled) throw Stopped{};
+                if (clockMs()>until) { run.close(); throw Trouble{L"Dot's room did not open. Nothing was sent."}; }
+                if (!state) Sleep(20);
+            }
+            tell({AskNews::Writing,{},{},L"Sending to Dot"});
+            JsonObject request=object({{L"id",str(id)},{L"text",str(text)}});
+            if (!image.empty()) request.Insert(L"image",str(image));
+            bool taken=false, sent=false;
+            int state=run.write(utf8(wstring(request.Stringify()))+"\n")?0:-1;
+            for (const double until=clockMs()+360000;state>=0;) {
+                state=next(message);
+                const auto now=state>0?field(message,L"state"):L"";
+                if (now==L"closed") break;
+                if (state>0 && field(message,L"id")==id) {
+                    if (now==L"taken") taken=true;
+                    if (now==L"sent") { sent=true; tell({AskNews::Writing,{},{},L"Dot is thinking"}); }
+                    if (now==L"reply") return AskNews{AskNews::Done,field(message,L"reply"),L"Dot",{}};
+                    if (now==L"failed") {
+                        const int why=code(message);
+                        if (sent) throw Trouble{L"No matching reply was seen. Dot may still have received it, so it was not sent again."};
+                        if (why==2) throw Trouble{inUse};
+                        throw Trouble{image.empty()?L"Dot's caller did not accept that message. Nothing was sent.":
+                            L"Dot's caller did not accept that message with its screenshot. Nothing was sent. The eye button turns screenshots off."};
+                    }
+                }
+                if (cancelled || clockMs()>until) {
+                    const bool asked=cancelled;
+                    run.write(utf8(wstring(object({{L"stop",str(id)}}).Stringify()))+"\n");
+                    throw Trouble{asked?L"Stopped waiting. Dot may still have received it.":L"No reply arrived in time. Dot may still have received it, so it was not sent again."};
+                }
+                if (!state) Sleep(20);
+            }
+            run.close();
+            if (taken) throw Trouble{L"Dot's caller closed. Dot may still have received it, so it was not sent again."};
+            // The room had just closed by itself, and this question was not touched.
+        }
+        throw Trouble{L"Dot's room closed. Nothing was sent."};
     }
 };
 
 // One message, one attempt. The script matches the reply to this message's ID.
-static AskNews askDot(const AskJob& job) {
-    const fs::path script(job.caller);
-    const auto python=script.parent_path()/L".venv"/L"Scripts"/L"python.exe";
+static AskNews askDot(const AskJob& job,DotRoom& room) {
+    auto command=dotCommand(job.caller);
+    if (command.empty()) throw Trouble{L"Dot's caller script is missing. Nothing was sent."};
     std::error_code ec;
-    if (!fs::is_regular_file(script,ec) || !fs::is_regular_file(python,ec)) throw Trouble{L"Dot's caller script is missing. Nothing was sent."};
     GUID raw{};
     if (FAILED(CoCreateGuid(&raw))) throw Trouble{L"Nothing was sent."};
     wchar_t text[64]{};
@@ -340,7 +445,6 @@ static AskNews askDot(const AskJob& job) {
     auto id=lower(wstring(text+1,36));
     // The script needs a file. It exists until the reply is in.
     struct Picture { fs::path path; ~Picture() { std::error_code gone; if (!path.empty()) fs::remove(path,gone); } } picture;
-    auto command=L"\""+python.wstring()+L"\" -B \""+script.wstring()+L"\" --cortana-id "+id;
     if (job.shot) {
         // Left behind only if 12Bar was killed while Dot answered.
         for (const auto& file:fs::directory_iterator(emptyFolder(),ec)) if (file.path().filename().wstring().starts_with(L"screen-")) fs::remove(file.path(),ec);
@@ -349,13 +453,16 @@ static AskNews askDot(const AskJob& job) {
         file.write(job.shot->jpeg.data(),static_cast<std::streamsize>(job.shot->jpeg.size()));
         file.close();
         if (!file) throw Trouble{L"12Bar could not save the screenshot for Dot. Nothing was sent."};
-        command+=L" --image \""+picture.path.wstring()+L"\"";
     }
-    Child run;
-    if (!run.start(command,script.parent_path())) throw Trouble{L"Dot's caller could not start. Nothing was sent."};
     // The script types this into a terminal and refuses control characters.
     auto message=job.text;
     std::erase_if(message,[](wchar_t c){return (c<32 && c!=L'\n' && c!=L'\t') || (c>=0x7F && c<0xA0) || c==0x2028 || c==0x2029;});
+    if (auto news=room.ask(job.caller,id,message,picture.path.wstring())) return *news;
+    command+=L" --cortana-id "+id;
+    if (job.shot) command+=L" --image \""+picture.path.wstring()+L"\"";
+    Child run;
+    if (!run.start(command,fs::path(job.caller).parent_path())) throw Trouble{L"Dot's caller could not start. Nothing was sent."};
+    tell({AskNews::Writing,{},{},L"Dot is thinking"});
     if (!run.write(utf8(message))) throw Trouble{L"Dot's caller closed early. Nothing was sent."};
     run.endInput();
     std::string all,line;
@@ -374,42 +481,47 @@ static AskNews askDot(const AskJob& job) {
     JsonObject reply{nullptr};
     if (code!=0 || !JsonObject::TryParse(winrt::to_hstring(all),reply) || field(reply,L"id")!=id || field(reply,L"state")!=L"reply")
         throw Trouble{L"No matching reply was seen. Dot may still have received it, so it was not sent again."};
-    return {AskNews::Done,field(reply,L"reply"),L"Dot"};
+    return {AskNews::Done,field(reply,L"reply"),L"Dot",{}};
 }
 
 static void work(std::stop_token stop) {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     {
         Codex codex;
+        DotRoom room;
         double used=clockMs();
         while (true) {
             std::optional<AskJob> job;
             bool warm=false;
+            wstring dot;
             {
                 std::unique_lock lock(mutex);
                 const auto due=[]{return next || warming || forget;};
-                if (codex.open()) wake.wait_for(lock,stop,std::chrono::seconds(1),due);
+                if (codex.open() || room.open()) wake.wait_for(lock,stop,std::chrono::seconds(1),due);
                 else wake.wait(lock,stop,due);
                 if (stop.stop_requested()) break;
                 job=std::exchange(next,std::nullopt);
                 warm=std::exchange(warming,false);
+                dot=std::exchange(warmDot,{});
                 if (std::exchange(forget,false)) codex.drop();
             }
             try {
+                if (job && (job->dotNext || job->via!=K_MODE)) dot=job->caller;
+                if (!dot.empty()) room.warm(dot); else if (!job) room.idle();
                 if (job && job->shot && job->shot->jpeg.empty()) {
                     job->shot->jpeg=takeScreen(job->shot->monitor,job->shot->without);
                     if (job->shot->jpeg.empty()) throw Trouble{L"12Bar could not take a screenshot. Nothing was sent. The eye button turns screenshots off."};
                 }
-                if (job) { used=clockMs(); tell(job->via==K_MODE?codex.answer(*job):askDot(*job)); used=clockMs(); }
+                if (job) { used=clockMs(); tell(job->via==K_MODE?codex.answer(*job):askDot(*job,room)); used=clockMs(); }
                 else if (warm) { used=clockMs(); codex.connect(); }
                 else if (codex.open()) {
                     codex.idle();
                     // An idle Codex holds memory. The panel can start it again.
                     if (clockMs()-used>240000) codex.reset();
                 }
-            } catch (const Stopped&) { if (job) tell({AskNews::Failed,L"Stopped.",{}}); }
-            catch (const Trouble& t) { if (job) tell({AskNews::Failed,t.text,{}}); }
-            catch (const winrt::hresult_error&) { codex.reset(); if (job) tell({AskNews::Failed,L"Codex sent something 12Bar does not understand.",{}}); }
+            } catch (const Stopped&) { if (job) tell({AskNews::Failed,L"Stopped.",{},{}}); }
+            catch (const Trouble& t) { if (job) tell({AskNews::Failed,t.text,{},{}}); }
+            catch (const winrt::hresult_error&) { codex.reset(); room.close(); if (job) tell({AskNews::Failed,L"Codex sent something 12Bar does not understand.",{},{}}); }
         }
     }
     winrt::uninit_apartment();
@@ -419,11 +531,13 @@ static void ensure(HWND window) {
     listener=window;
     if (!worker.joinable()) worker=std::jthread(work);
 }
-void warmAsk(HWND window) {
+void warmAsk(HWND window,const wstring& dotCaller) {
     if (!codexInstalled()) return;
     std::lock_guard lock(mutex);
     ensure(window);
     warming=true;
+    if (!dotCaller.empty()) warmDot=dotCaller;
+    if (!busy) cancelled=false;
     wake.notify_all();
 }
 bool startAsk(HWND window,AskJob job) {
@@ -523,7 +637,8 @@ int checkAsk(const wstring& dotCaller) {
         return false;
     };
     bool ok=true;
-    if (!dotCaller.empty()) ok=run({K_MODE+1,L"Tab\there, \"quotes\" and caf\u00e9\nsecond line",true,{},dotCaller});
+    // Two, because the second finds the room open.
+    if (!dotCaller.empty()) ok=run({K_MODE+1,L"Tab\there, \"quotes\" and caf\u00e9\nsecond line",true,{},dotCaller}) && run({K_MODE+1,L"Second",true,{},dotCaller});
     else {
         ok=run({K_MODE,L"Remember the word heron. Reply with only: ready",false,{},{}}) &&
             run({K_MODE,L"Which word did I ask you to remember? Reply with only that word.",false,{},{}});

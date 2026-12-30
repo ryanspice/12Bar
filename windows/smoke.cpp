@@ -146,7 +146,7 @@ void DesktopBar::smokeTest() {
             check(model.chat.asking && model.chat.turns.size()==2 && model.query.empty() && fly.scene.tiles[0].h>low,"a question joins the conversation");
             model.chat.asking=false;
             model.chat.turns.back().text=L"Snap one to each side.";
-            model.chat.steps={{Step::Check,{}}};
+            model.chat.steps={{Step::Left,{}}};
             layoutFlyout(false);
             check(fly.scene.find(K_STEP) && fly.scene.find(K_COPY),"suggested steps are offered");
             fly.surface.save(L"native-center.png");
@@ -163,6 +163,29 @@ void DesktopBar::smokeTest() {
             check(model.chat.copied,"copy the last answer");
             press(fly,K_MODE+1);
             check(model.chat.mode==0 && model.chat.turns.back().who==3,"Dot explains itself until it is set up");
+            {
+                // One press of Send runs the whole Together round.
+                auto& c=model.chat;
+                c.mode=2;
+                SetWindowTextW(edit,L"Which side is better?");
+                press(fly,K_SEND);
+                const auto before=c.turns.size();
+                check(c.asking && c.stage==1 && c.turns.back().who==1,"Together starts with Instant");
+                heard({AskNews::Done,L"The left.",L"Model",{}});
+                check(c.asking && c.stage==2 && c.turns.size()==before+1 && c.turns.back().who==2 && c.draft==L"The left.","Dot checks without another click");
+                heard({AskNews::Writing,{},{},L"Dot is thinking"});
+                check(c.asking && c.progress==L"Dot is thinking","Dot's progress shows");
+                heard({AskNews::Done,L"Mostly right.",L"Dot",{}});
+                check(c.asking && c.stage==3 && c.turns.back().who==1 && c.check==L"Mostly right.","Instant finishes without another click");
+                heard({AskNews::Done,L"Left, usually.",L"Model",{}});
+                check(!c.asking && !c.stage && c.turns.back().text==L"Left, usually." && c.turns.size()==before+2,"a Together round ends with one answer");
+                SetWindowTextW(edit,L"And now?");
+                press(fly,K_SEND);
+                heard({AskNews::Done,L"The right.",L"Model",{}});
+                heard({AskNews::Failed,L"Dot is away.",{},{}});
+                check(!c.asking && !c.stage && c.turns.back().who==3 && c.turns[c.turns.size()-2].text==L"The right.","the draft stays when Dot cannot check it");
+                c.mode=0;
+            }
             const bool shared=model.prefs.share;
             press(fly,K_SHARE);
             check(model.prefs.share!=shared && model.flow.panel==K_ANCHOR,"sharing can be turned off");

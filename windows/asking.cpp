@@ -23,8 +23,6 @@ wstring stepLabel(const Step& step,const Model& m) {
     case Step::Close: return L"Close "+app;
     case Step::Switch: return L"Switch to "+step.name;
     case Step::Open: return L"Open "+step.name;
-    case Step::Check: return L"Ask Dot to check this";
-    case Step::Finish: return L"Finish with Instant";
     default: return {};
     }
 }
@@ -62,13 +60,13 @@ void DesktopBar::openChat() {
     c.scroll=0; c.copied=false;
     if (smoke) return;
     if (model.prefs.share && !c.subject.title.empty()) readSelection(bar.handle,c.subject);
-    warmAsk(bar.handle);
+    warmAsk(bar.handle,c.mode?model.prefs.dot:L"");
 }
 
 void DesktopBar::ask(int via,const wstring& text,bool alone) {
     auto& c=model.chat;
     AskJob job;
-    job.via=via; job.text=text; job.alone=alone; job.caller=model.prefs.dot; job.shot=model.prefs.share?c.shot:nullptr;
+    job.via=via; job.text=text; job.alone=alone; job.caller=model.prefs.dot; job.shot=model.prefs.share?c.shot:nullptr; job.dotNext=c.stage==1;
     if (!alone) {
         // The person's own words and Instant's answers. Dot's stay out.
         const wstring* asked=nullptr;
@@ -82,6 +80,7 @@ void DesktopBar::ask(int via,const wstring& text,bool alone) {
     }
     c.steps.clear();
     c.turns.push_back({via==K_MODE?1:2,L""});
+    c.progress=via==K_MODE?c.stage==1?L"Instant is drafting":c.stage==3?L"Instant is putting it together":L"Instant is answering":L"Asking Dot";
     c.asking=true; c.copied=false; c.scroll=0; c.since=clockMs();
     if (!smoke && !startAsk(bar.handle,std::move(job))) { c.turns.back()={3,L"Still finishing the last question."}; c.asking=false; }
     pacer.run();
@@ -106,30 +105,35 @@ void DesktopBar::sendChat() {
     if (c.turns.size()>60) c.turns.erase(c.turns.begin(),c.turns.begin()+20);
 }
 
-void DesktopBar::askNews() {
-    const auto news=takeAsk();
+void DesktopBar::askNews() { if (const auto news=takeAsk()) heard(*news); }
+
+void DesktopBar::heard(const AskNews& news) {
     auto& c=model.chat;
-    if (!news || !c.asking || c.turns.empty()) return;
+    if (!c.asking || c.turns.empty()) return;
     auto& turn=c.turns.back();
     vector<Step> found;
-    if (news->state==AskNews::Failed) {
+    if (news.state==AskNews::Failed) {
         // Keep what had arrived, and say why it ends there.
-        if (turn.text.empty()) turn={3,news->text}; else c.turns.push_back({3,news->text});
+        if (turn.text.empty()) turn={3,news.text}; else c.turns.push_back({3,news.text});
         c.asking=false; c.stage=0;
     } else {
-        turn.text=turn.who==1?splitSteps(news->text,found):news->text;
-        if (turn.who==1 && !news->model.empty()) c.model=news->model;
+        turn.text=turn.who==1?splitSteps(news.text,found):news.text;
+        if (turn.who==1 && !news.model.empty()) c.model=news.model;
+        if (!news.progress.empty()) c.progress=news.progress;
     }
-    if (news->state==AskNews::Done) {
+    if (news.state==AskNews::Done) {
         c.asking=false;
+        // A Together round goes on by itself: draft, Dot's check, final answer.
+        const int stage=turn.text.empty()?0:c.stage;
+        const auto said=turn.text;
         if (turn.text.empty()) turn.text=found.empty()?L"No answer came back.":L"This can do it:";
-        if (c.stage==1) { c.draft=turn.text; c.steps={{Step::Check,{}}}; }
-        else if (c.stage==2) { c.check=turn.text; c.steps={{Step::Finish,{}}}; }
+        if (stage==1) { c.draft=said; c.stage=2; ask(K_MODE+1,checkMessage(c.question,c.draft),true); }
+        else if (stage==2) { c.check=said; c.stage=3; ask(K_MODE,finishMessage(c.question,c.draft,c.check),true); }
         else {
             std::erase_if(found,[&](const Step& s){return s.kind>=Step::Switch?!namedTarget(model,s):!c.subject.live();});
             c.steps=std::move(found);
+            c.stage=0;
         }
-        if (c.stage==3) c.stage=0;
     }
     if (model.flow.panel==K_ANCHOR) layoutFlyout(false);
 }
@@ -137,8 +141,6 @@ void DesktopBar::askNews() {
 void DesktopBar::runStep(const Step& step) {
     auto& c=model.chat;
     if (c.asking) return;
-    if (step.kind==Step::Check) { c.stage=2; ask(K_MODE+1,checkMessage(c.question,c.draft),true); return; }
-    if (step.kind==Step::Finish) { c.stage=3; ask(K_MODE,finishMessage(c.question,c.draft,c.check),true); return; }
     std::optional<Target> target;
     if (step.kind>=Step::Switch) { if (const auto* t=namedTarget(model,step)) target=*t; }
     else target=c.subject;
@@ -229,7 +231,10 @@ void DesktopBar::chatAction(int id) {
     default:
         if (id>=K_MODE && id<K_MODE+3) {
             if (id>K_MODE && model.prefs.dot.empty()) c.turns.push_back({3,L"Dot is not set up here. Its caller script goes in 12Bar's settings file, as the README describes."});
-            else c.mode=id-K_MODE;
+            else {
+                c.mode=id-K_MODE;
+                if (c.mode && !smoke) warmAsk(bar.handle,model.prefs.dot);
+            }
         } else if (id>=K_STEP && id<K_STEP+3) {
             if (const auto i=static_cast<size_t>(id-K_STEP);i<c.steps.size()) { const auto step=c.steps[i]; runStep(step); }
         } else if (id>=K_DO && id<K_DO+6) runStep({static_cast<Step::Kind>(Step::NewWindow+id-K_DO),{}});

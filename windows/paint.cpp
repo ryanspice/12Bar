@@ -280,9 +280,13 @@ void Canvas::chatHeading(Rect r) {
     const int id=model.hover;
     wstring line;
     if ((id>=K_DO && id<K_DO+6) || id==K_COPY || id==K_CLEAR || (id>0 && id<K_PIN && !label(id).empty())) line=label(id);
-    else if (!model.prefs.share) line=L"Sends only your question";
+    else if (c.asking) {
+        const int seconds=static_cast<int>((clockMs()-c.since)/1000);
+        line=c.progress+(seconds>2 && !model.fixture?L"  ·  "+std::to_wstring(seconds)+L" s":L"");
+    } else if (!model.prefs.share) line=L"Sends only your question";
     else if (!about) line=L"Sends a screenshot of this screen";
     else line=c.selection.empty()?L"Sends a screenshot and the window name":L"Sends a screenshot, the window name and "+std::to_wstring(c.selection.size())+L" selected characters";
+    if (line!=label(id) && !c.asking && c.mode==2) line+=L" to Instant and Dot";
     word(line,{r.left+50,y+1,r.right,y+21},12,line==label(id)?accent:muted);
 }
 
@@ -338,10 +342,8 @@ void Canvas::control(const Tile& e,int kind) {
             const auto i=static_cast<size_t>(e.id-K_STEP);
             if (i>=c.steps.size()) return;
             const auto kindOf=c.steps[i].kind;
-            symbol(kindOf==Step::Switch?L"\uE8A7":kindOf==Step::Open?L"\uE8E5":kindOf==Step::Check?L"\uE9D5":kindOf==Step::Finish?L"\uE73E":glyph(K_DO+static_cast<int>(kindOf)-1),r.left+21,y,16,accent);
-            const wstring shares=kindOf==Step::Check?(c.shot && model.prefs.share?L"sends texts and screenshot":L"sends the question and draft"):kindOf==Step::Finish?(c.shot && model.prefs.share?L"sends texts and screenshot":L"sends all three texts"):L"";
-            word(stepLabel(c.steps[i],model),{r.left+42,r.top,r.right-(shares.empty()?8.f:182.f),r.bottom},13.5f,text,true);
-            word(shares,{r.right-178,r.top,r.right-10,r.bottom},11.5f,muted,false,true);
+            symbol(kindOf==Step::Switch?L"\uE8A7":kindOf==Step::Open?L"\uE8E5":glyph(K_DO+static_cast<int>(kindOf)-1),r.left+21,y,16,accent);
+            word(stepLabel(c.steps[i],model),{r.left+42,r.top,r.right-8,r.bottom},13.5f,text,true);
         } else if (mode) word(label(e.id),r,13,off?muted:c.mode==e.id-K_MODE?accent:text,c.mode==e.id-K_MODE,true);
         else if (e.id==K_SHARE) symbol(model.prefs.share?L"\uE7B3":L"\uED1A",x,y,17,model.prefs.share?accent:muted);
         else if (e.id==K_SEND) symbol(c.asking?L"\uE71A":glyph(e.id),x,y,16,accent);

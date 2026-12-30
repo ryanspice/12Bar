@@ -65,6 +65,7 @@ struct DesktopBar {
     void sendChat();
     void ask(int via,const wstring& text,bool alone);
     void askNews();
+    void heard(const struct AskNews& news);
     void runStep(const Step& step);
     void chatAction(int id);
     void scrollChat(int amount);

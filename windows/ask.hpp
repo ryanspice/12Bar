@@ -16,13 +16,17 @@ struct AskJob {
     vector<std::pair<wstring,wstring>> earlier;  // question and answer, for a restarted Codex
     wstring caller;            // Dot's script
     std::shared_ptr<Shot> shot;  // a Together round sends the same one three times
+    bool dotNext{};            // Dot is asked right after this, so its room opens meanwhile
 };
 struct AskNews {
     enum State { Writing, Done, Failed } state{};
     wstring text;              // the whole answer so far, or what went wrong
     wstring model;
+    wstring progress;          // while there is no text yet
 };
-void warmAsk(HWND window);     // starts Codex so the first answer is quick. Uses no allowance.
+// Starts Codex so the first answer is quick, and with a script opens Dot's room.
+// Sends nothing and uses no allowance.
+void warmAsk(HWND window,const wstring& dotCaller=L"");
 bool startAsk(HWND window,AskJob job);  // answers with wmAsk. False while one is running.
 void cancelAsk();
 void forgetAsk();              // drops the conversation Codex holds

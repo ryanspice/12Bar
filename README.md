@@ -28,7 +28,11 @@ Right-click the bar for settings, updates and Quit. **Start with Windows** and *
 
 Each question takes a screenshot along, made when you press Send. It shows the whole screen the window is on, without the center panel, so anything visible there goes to Instant or Dot. The line under the window's name says what else is sent: the app's name, the window title and any selected text. The eye button turns all of that off, and it stays off until you turn it on again. 12Bar does not read selected text from password fields, but a screenshot shows whatever is on the screen. Close or cover anything private first. The conversation and the last screenshot stay in memory until you clear them or close 12Bar. For Dot, the screenshot is also a file in the settings folder until the reply arrives.
 
-**Dot** and **Together** need a caller script and stay off without one. To set it, quit 12Bar and add a line `D C:\path\to\run_dot.py` to `shell-v1.txt` in the settings folder. 12Bar runs `<script folder>\.venv\Scripts\python.exe run_dot.py --cortana-id <uuid>`, writes the message to its input and expects `{"id", "state": "reply", "reply"}` back. With a screenshot it adds `--image <path to a JPEG>`. A message is sent once and never repeated. Together has Instant draft, Dot check and Instant finish, with a click before each step.
+**Dot** and **Together** need a caller script and stay off without one. To set it, quit 12Bar and add a line `D C:\path\to\run_dot.py` to `shell-v1.txt` in the settings folder. 12Bar runs `<script folder>\.venv\Scripts\python.exe run_dot.py --cortana-id <uuid>`, writes the message to its input and expects `{"id", "state": "reply", "reply"}` back. With a screenshot it adds `--image <path to a JPEG>`. A message is sent once and never repeated.
+
+If the script also accepts `--cortana-session`, 12Bar uses that instead and Dot answers sooner, because its room is already open. The room opens when you open the panel with Dot or Together selected, or when you pick one of them, and nothing is sent until you press Send. It closes after three minutes without a question. While it is open, Dot's room cannot be opened elsewhere. The session reads and writes one JSON object per line: 12Bar sends `{"id", "text", "image"}` or `{"stop": id}`, and the script reports the states `opening`, `ready`, `taken`, `sent`, `reply`, `failed` and `closed`.
+
+**Together** sends your question to both with one press of Send: Instant drafts, Dot checks the draft, and Instant writes the final answer. If Dot cannot answer, the draft stays.
 
 ### Background sound
 
