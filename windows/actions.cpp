@@ -1,5 +1,6 @@
 #include "shell.hpp"
 #include "update.hpp"
+#include "stream.hpp"
 
 static wstring searchUri(const wstring& query) {
     char bytes[1024]{};
@@ -59,6 +60,8 @@ void DesktopBar::external(int action,const Target* target) {
         case K_MIXER: ok=openLocation(L"ms-settings:apps-volume"); break;
         case K_SYSTEM_SEARCH: ok=model.query.empty()?sendShortcut('S'):openLocation(searchUri(model.query)); break;
         case K_PLAY:
+            if (model.finding) { stopStream(); break; }
+            if (model.media.ours) { toggleStream(); break; }
             if (model.media.available) {
                 if (!model.loading) {
                     model.loading=true; playAt=ticks();
@@ -66,9 +69,14 @@ void DesktopBar::external(int action,const Target* target) {
                 }
                 break;
             }
-            [[fallthrough]];
-        case K_OPEN_VIDEO:
             // Only ever on request. Nothing plays at startup.
+            playStation(model.prefs.station);
+            break;
+        case K_SIGNIN:
+            if (signedIn()) { signOut(); model.account=signedIn(); model.linkNote=L"Signed out"; }
+            else openSignIn(bar.handle);
+            break;
+        case K_OPEN_VIDEO:
             if (model.prefs.station<model.prefs.stations.size()) ok=openLocation(model.prefs.stations[model.prefs.station].url);
             break;
         case K_MUTE:
@@ -112,18 +120,32 @@ void DesktopBar::addStation() {
     save();
 }
 
-// The browser plays it. Windows then reports it as the current player, which
-// the controls above the list act on.
+// 12Bar plays the sound itself. Windows then reports it as the current player,
+// which the controls above the list act on. The link that is on pauses instead.
 void DesktopBar::playStation(size_t index) {
     if (index>=model.prefs.stations.size()) return;
     model.prefs.station=index;
     model.linkNote.clear();
     save();
     if (smoke) return;
-    if (model.media.playing) serviceRequest(K_STATION);  // pauses, so two do not overlap
-    linger=model.flow.panel==K_MEDIA;
-    GetAsyncKeyState(VK_LBUTTON); GetAsyncKeyState(VK_RBUTTON);
-    if (!openLocation(model.prefs.stations[index].url)) { linger=false; notice(L"Windows could not open that link."); }
+    const auto& s=model.prefs.stations[index];
+    if (playing==s.url && model.finding) return;
+    if (playing==s.url && model.media.ours) { toggleStream(); return; }
+    if (model.media.playing && !model.media.ours) serviceRequest(K_STATION);  // pauses, so two do not overlap
+    playing=s.url;
+    model.finding=true;
+    playStream(bar.handle,s.url,stationTitle(s));
+}
+
+void DesktopBar::streamNews() {
+    if (const auto now=takeStream()) {
+        model.finding=now->state==StreamNews::Finding;
+        if (now->state==StreamNews::Failed) { model.linkNote=L"Could not play"; notice(now->text); }
+    }
+    model.account=signedIn();
+    serviceRequest(0);
+    draw(bar);
+    if (model.flow.panel) draw(fly);
 }
 
 void DesktopBar::removeStation(size_t index) {
@@ -327,6 +349,12 @@ void DesktopBar::context(NativeWindow& window,int id,POINT at) {
     if (result==0) return;
     if (result==MenuLeave) {
         for (const auto& net:model.network.networks) if (net.connected) leaveWifi(net);
+        return;
+    }
+    if (result==MenuStop) { stopStream(); return; }
+    if (result==MenuBrowse) {
+        const auto index=static_cast<size_t>((id-K_STATION)%100);
+        if (index<model.prefs.stations.size() && !openLocation(model.prefs.stations[index].url)) notice(L"Windows could not open that link.");
         return;
     }
     if (result<MenuPin) {

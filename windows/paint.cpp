@@ -165,11 +165,11 @@ void Canvas::rail(const Tile& e) {
         auto b=rect(x-16,y-16,32,32);
         gradient(b,16,color(dark?0x425878:0xffffff),color(dark?0x23334b:0xcddff7));
         stroke(inset(b,.5f),15.5f,rule);
-        symbol(model.loading?L"\uE895":model.media.playing?L"\uE769":L"\uE768",x+(model.media.playing?0:1),y,15*zoom,accent);
+        symbol(model.loading || model.finding?L"\uE895":model.media.playing?L"\uE769":L"\uE768",x+(model.media.playing?0:1),y,15*zoom,accent);
         break;
     }
     case K_MEDIA: {
-        const auto name=!model.media.title.empty()?model.media.title:model.media.available?wstring(L"Now playing"):model.stationName();
+        const auto name=model.finding?model.stationName():!model.media.title.empty()?model.media.title:model.media.available?wstring(L"Now playing"):model.stationName();
         word(name,{r.left+1,r.top,r.right-27,r.bottom},13,text,true);
         symbol(L"\uE70D",r.right-17,y+1,10,muted);
         break;
@@ -372,10 +372,10 @@ void Canvas::control(const Tile& e,int kind) {
         word(source,rect(r.right-80,r.top,77,f(e.h)),11.5f,muted,false,true);
     } else if (e.id==K_PLAY) {
         fill(rect(r.left+12,y-20,40,40),20,selection);
-        symbol(model.media.playing?L"\uE769":L"\uE768",r.left+32,y,19,accent);
-        const auto title=!model.media.title.empty()?model.media.title:model.media.available?wstring(L"Now playing"):model.stationName();
+        symbol(model.finding?L"\uE895":model.media.playing?L"\uE769":L"\uE768",r.left+32,y,19,accent);
+        const auto title=model.finding?model.stationName():!model.media.title.empty()?model.media.title:model.media.available?wstring(L"Now playing"):model.stationName();
         word(title,{r.left+65,y-25,r.right-12,y},14,text,true);
-        auto artist=model.media.available?(model.media.artist.empty()?L"Windows media":model.media.artist):model.prefs.stations.empty()?L"Nothing playing":L"Selected link";
+        auto artist=model.finding?wstring(L"Finding the sound…"):model.media.available?(model.media.artist.empty()?L"Windows media":model.media.artist):model.prefs.stations.empty()?L"Nothing playing":L"Selected link";
         word(artist,{r.left+65,y,r.right-12,y+23},12.5f,muted);
     } else if (e.id>=K_STATION && e.id<K_REMOVE) {
         const auto index=static_cast<size_t>(e.id-K_STATION);
@@ -443,7 +443,7 @@ void Canvas::control(const Tile& e,int kind) {
     else {
         if (e.id==K_SETTINGS) logo(r.left+23,y,17);
         else symbol(glyph(e.id),r.left+23,y,17,e.id==K_QUIT?color(dark?0xff9c9c:0xab1f34):text);
-        word(label(e.id),{r.left+46,r.top,r.right-5,r.bottom},13.5f,text);
+        word(e.id==K_SIGNIN?model.describe(e.id):label(e.id),{r.left+46,r.top,r.right-5,r.bottom},13.5f,text);
     }
 }
 

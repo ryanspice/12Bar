@@ -312,13 +312,14 @@ test "saved links scroll below the player and acting on one keeps the panel open
     s[0].page = 999
     let n = panel(mut out, s, 1920, 900, 960, 9).to_u64()
     assert has(out[0..n], PLAY) && has(out[0..n], VOLUME) && has(out[0..n], EDIT)
-    assert has(out[0..n], STATION+8) && has(out[0..n], REMOVE+8) && has(out[0..n], PREVIOUS)
+    assert has(out[0..n], STATION+8) && has(out[0..n], REMOVE+8) && has(out[0..n], PREVIOUS) && has(out[0..n], SIGNIN)
     assert !has(out[0..n], STATION+2) && !has(out[0..n], MORE)
     n = panel(mut out, s, 1920, 370, 960, 0).to_u64()
     assert n > 1 && has(out[0..n], EMPTY) && has(out[0..n], ADD)
     assert event(mut s, STATION+8, 0) == STATION+8 && s[0].panel == MEDIA
     assert event(mut s, REMOVE+8, 0) == REMOVE+8 && s[0].panel == MEDIA
     assert event(mut s, ADD, 0) == ADD && s[0].panel == MEDIA
+    assert event(mut s, SIGNIN, 0) == SIGNIN && s[0].panel == MEDIA
 }
 
 test "every app has a volume and changing one keeps the panel open" {

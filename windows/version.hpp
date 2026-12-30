@@ -3,7 +3,7 @@
 #define TB_MAJOR 0
 #endif
 #ifndef TB_MINOR
-#define TB_MINOR 2
+#define TB_MINOR 3
 #endif
 #ifndef TB_PATCH
 #define TB_PATCH 0

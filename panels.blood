@@ -157,7 +157,8 @@ priv fn transport(mut out: [Element], mut n: u64, page: i32, w: i32, h: i32, tot
     }
     let bottom = 241+std.num.max(shown, 1)*46
     let space: i32 = if count > shown { 84 } else { 0 }
-    add(mut out, mut n, box_at(SOUND, 12, bottom, w-24-space, 38, 0))
+    add(mut out, mut n, box_at(SOUND, 12, bottom, 94, 38, 0))
+    add(mut out, mut n, box_at(SIGNIN, 110, bottom, w-122-space, 38, 0))
     if offset > 0 { add(mut out, mut n, box_at(PREVIOUS, w-92, bottom, 38, 38, lines)) }
     if offset+shown < count { add(mut out, mut n, box_at(MORE, w-50, bottom, 38, 38, lines)) }
     bottom+50

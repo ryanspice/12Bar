@@ -18,6 +18,7 @@ Right-click the bar for settings, updates and Quit. **Start with Windows** and *
 
 - **Center icon**: ask about the app in front, or launch something. See below.
 - **Sound**: the PC's volume and one slider for every app that can make a sound. Click an app's icon to mute it.
+- **Media**: plays the links you save. See below.
 - **Network**: Ethernet adapters and Wi-Fi networks. Saved and open networks connect from the list. For a new network with a password, Windows' own window opens.
 - **Tray icons**: a small window that a program opens from its tray icon is moved under that icon, below the bar.
 
@@ -28,6 +29,14 @@ Right-click the bar for settings, updates and Quit. **Start with Windows** and *
 The line under the window's name says what the next question takes along: the app's name, the window title and any selected text. The eye button turns that off. Password fields are never read. The conversation stays in memory until you clear it or close 12Bar.
 
 **Dot** and **Together** need a caller script and stay off without one. To set it, quit 12Bar and add a line `D C:\path\to\run_dot.py` to `shell-v1.txt` in the settings folder. 12Bar runs `<script folder>\.venv\Scripts\python.exe run_dot.py --cortana-id <uuid>`, writes the message to its input and expects `{"id", "state": "reply", "reply"}` back. A message is sent once and never repeated. Together has Instant draft, Dot check and Instant finish, with a click before each step.
+
+### Background sound
+
+Click a saved link and 12Bar plays its sound itself, with no browser and no video. YouTube videos, live streams and most internet radio work. The media rail, keyboard media keys and the volume mixer control it like any other player. Right-click a link to open it in the browser instead. A playlist link plays its first item.
+
+This needs [yt-dlp](https://github.com/yt-dlp/yt-dlp): `winget install yt-dlp.yt-dlp`. When YouTube changes something and links stop working, updating yt-dlp usually fixes it.
+
+**Sign in to YouTube**, at the bottom of the media panel, is optional. It opens Google's own page, and 12Bar never sees your password. It keeps YouTube's cookies, encrypted for your Windows account, and uses them only for links that YouTube refuses without an account, such as private or age-restricted ones. yt-dlp warns that YouTube can restrict accounts used this way. While it looks such a link up, the cookies are briefly in a plain file in the settings folder. Signing out deletes them from this PC.
 
 ## Updates
 
@@ -40,12 +49,14 @@ You can turn this off with **Settings > Desktop > Automatic updates** and still 
 - GitHub, for updates.
 - OpenAI, through your Codex CLI, when you send a question from the center panel. Opening the panel also starts Codex, which signs in and lists its models.
 - YouTube, for the title of a YouTube link you add to the media list.
+- The site behind a saved link, through yt-dlp, when you play it.
+- Google, when you open the YouTube sign-in page.
 
 Settings stay in `%LOCALAPPDATA%\12Bar Blood`.
 
 ## Build
 
-You need PowerShell 7.4, the Visual Studio 2022 C++ Build Tools, LLVM and Blood 0.0.25. The defaults in `build.ps1` are the author's folders, so pass your own:
+You need PowerShell 7.4, the Visual Studio 2022 C++ Build Tools, LLVM, Blood 0.0.25 and the Microsoft.Web.WebView2 NuGet package (`-WebView` is its `build\native` folder). The defaults in `build.ps1` are the author's folders, so pass your own:
 
 ```powershell
 .\build.ps1 -Work C:\build\12bar -Kit C:\tools\blood-0.0.25 -LLVM C:\tools\llvm\bin

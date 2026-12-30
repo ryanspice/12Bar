@@ -38,7 +38,7 @@ pub fn event(mut states: [Flow], id: i32, count: i32) -> i32 {
         f.section += if (f.section/bit)%2 == 0 { bit } else { -bit }
         f.page = 0
     } else if id == EDIT || id <= 0 { return 0 }
-    else if id == VOLUME || id == MUTE || id == PLAY || id == ADD || (id >= THEME && id <= RESET) || (id >= STATION && id < FOLD) || (id >= SHARE && id < DO+10) {
+    else if id == VOLUME || id == MUTE || id == PLAY || id == ADD || id == SIGNIN || (id >= THEME && id <= RESET) || (id >= STATION && id < FOLD) || (id >= SHARE && id < DO+10) {
         effect = id
     } else if (id >= TITLE && id <= COPILOT) || id == NETSETTINGS || id == LOCATION || (id >= PIN && id < OPTION) {
         close_panel(mut f)

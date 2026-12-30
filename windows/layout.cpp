@@ -1,5 +1,6 @@
 #include "bench.hpp"
 #include "shell.hpp"
+#include "stream.hpp"
 #include "update.hpp"
 #include "ask.hpp"
 
@@ -83,6 +84,7 @@ void DesktopBar::create() {
     recompute();
     startServices(bar.handle);
     startDevices(bar.handle);
+    if (!smoke) model.account=signedIn();
     if (!smoke) startUpdates(bar.handle,model.prefs[K_UPDATES]!=0);
     if (bench) {
         // The person's own clicks go to whatever is under the test bar.
@@ -106,6 +108,7 @@ void DesktopBar::dispose() {
     stopTray();
     if (reserved) reserve(false,0);
     if (!smoke) restoreTaskbar();
+    closeSignIn();
     if (fly.handle) DestroyWindow(fly.handle);
     if (settings.handle) DestroyWindow(settings.handle);
     if (bar.handle) DestroyWindow(bar.handle);
@@ -119,6 +122,7 @@ void DesktopBar::dispose() {
     stopServices();
     stopDetails();
     stopAsk();
+    closeStream();
 }
 
 void DesktopBar::trayIcon() {
@@ -452,7 +456,6 @@ void DesktopBar::syncPanel(bool activate) {
         model.linkNote.clear();
         model.listed=0;
         watchDetails(bar.handle,model.flow.panel==K_SOUND || model.flow.panel==K_NETWORK?model.flow.panel:0);
-        linger=false;
         oldPanel=model.flow.panel;
         model.search();
     }

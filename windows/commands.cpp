@@ -54,8 +54,9 @@ wstring label(int id) {
     case K_FOLD+1: return L"Wi-Fi";
     case K_VOLUME: return L"Volume";
     case K_SYSTEM_SEARCH: return L"Search Windows";
-    case K_OPEN_VIDEO: return L"Open selected link";
+    case K_OPEN_VIDEO: return L"Open in browser";
     case K_ADD: return L"Add link";
+    case K_SIGNIN: return L"YouTube sign-in";
     case K_HIDE: return L"Hide 12Bar";
     case K_QUIT: return L"Quit 12Bar";
     case K_REVEAL: return L"Show 12Bar";
@@ -106,7 +107,7 @@ wstring glyph(int id) {
     case K_MEDIA: case K_PAGE_MEDIA: return L"\uE8D6";
     case K_PLAY: return L"\uE768";
     case K_TRAY: return L"\uE9E9";
-    case K_PROFILE: case K_ACCOUNT: return L"\uE77B";
+    case K_PROFILE: case K_ACCOUNT: case K_SIGNIN: return L"\uE77B";
     case K_CLOCK: return L"\uE787";
     case K_NETWORK: return L"\uE701";
     case K_SOUND: case K_VOLUME: return L"\uE767";
@@ -168,13 +169,14 @@ wstring Model::describe(int id) const {
     switch (id) {
     case K_SEARCH: return hotkey?L"Search apps, files and windows  ·  Ctrl+Alt+Space":L"Search apps, files and windows";
     case K_SOUND: return sound.level<0?L"No sound output":(sound.muted?L"Muted  ·  ":L"Volume  ·  ")+std::to_wstring(sound.level)+L"%";
-    case K_PLAY: return !media.available?L"Play  ·  "+stationName():wstring(media.playing?L"Pause":L"Play");
-    case K_MEDIA: return media.title.empty()?stationName():media.title;
+    case K_PLAY: return finding?L"Stop loading  ·  "+stationName():!media.available?L"Play  ·  "+stationName():wstring(media.playing?L"Pause":L"Play");
+    case K_MEDIA: return finding || media.title.empty()?stationName():media.title;
     case K_NETWORK: return link.kind==Link::None?L"Not connected":link.kind==Link::Other?L"Connected":
         (link.kind==Link::Wifi?L"Wi-Fi":L"Ethernet")+(link.name.empty() || link.name==L"Ethernet"?wstring():L"  ·  "+link.name)+(link.online?L"":L"  ·  No internet");
     case K_PROFILE: return user;
     case K_ANCHOR: return L"Ask or launch  ·  Hold here to see all windows";
     case K_TRAY: return L"Tray icons and quick settings";
+    case K_SIGNIN: return account?L"Sign out of YouTube":L"Sign in to YouTube";
     default: return label(id);
     }
 }
@@ -298,11 +300,14 @@ vector<MenuNode> contextMenu(const Model& model,int id) {
         for (int item:{K_MIXER,K_AUDIO,K_DISPLAY,K_NETSETTINGS,K_BLUETOOTH,K_TRAY}) entry(m,item,label(item),true,glyph(item));
     } else if (id==K_MEDIA || id==K_PLAY) {
         entry(m,K_PLAY,model.describe(K_PLAY),true,glyph(K_PLAY));
-        if (model.media.available && !model.prefs.stations.empty()) entry(m,K_OPEN_VIDEO,label(K_OPEN_VIDEO),true,glyph(K_OPEN_VIDEO));
+        if (model.media.ours && !model.finding) entry(m,MenuStop,L"Stop",true,L"\uE71A");
+        if (!model.prefs.stations.empty()) entry(m,K_OPEN_VIDEO,label(K_OPEN_VIDEO),true,glyph(K_OPEN_VIDEO));
+        entry(m,K_SIGNIN,model.describe(K_SIGNIN),true,glyph(K_SIGNIN));
         entry(m,K_MIXER,label(K_MIXER),true,glyph(K_MIXER));
     } else if (id>=K_STATION && id<K_REMOVE+100) {
         const int index=(id-K_STATION)%100;
         entry(m,K_STATION+index,L"Play",true,glyph(K_PLAY));
+        entry(m,MenuBrowse,L"Open in browser",true,glyph(K_OPEN_VIDEO));
         entry(m,K_REMOVE+index,L"Remove from list",true,L"\uE74D");
     } else if (id>=K_WIFI && id<K_FOLD && static_cast<size_t>(id-K_WIFI)<model.network.networks.size()) {
         if (model.network.networks[static_cast<size_t>(id-K_WIFI)].connected) entry(m,MenuLeave,L"Disconnect",true,L"\uE8BB");

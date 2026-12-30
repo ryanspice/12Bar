@@ -1,3 +1,4 @@
+#include "stream.hpp"
 #include "features.hpp"
 #include "update.hpp"
 #include "pace.hpp"
@@ -69,7 +70,7 @@ static Model example(bool dark) {
     m.prefs.stations.push_back({L"https://www.youtube.com/watch?v=abc",L"Tavern music for a long evening of questing"});
     m.prefs.stations.push_back({L"https://radio.example.com/ambient",L""});
     m.prefs.station=1;
-    m.media={L"World of Warcraft",L"Saved stream",false,true,425};
+    m.media={L"World of Warcraft",L"Saved stream",false,true,false,425};
     return m;
 }
 
@@ -404,6 +405,21 @@ int verify() {
         again.read(fs::current_path()/L"old.txt");
         check(again.stations.size()==1 && again[K_SCALE]==110,"older settings keep the built-in link");
         report<<"PASS saved links"<<std::endl;
+    }
+    {
+        const auto list=readSoundList(L"#EXTM3U\r\n#EXT-X-TARGETDURATION:5\n#EXT-X-MEDIA-SEQUENCE:7235747\n#EXTINF:5.0,\nhttps://a.example/1\n#EXTINF:5.0,\nnext/2.aac\r\n",L"https://b.example/live/list.m3u8");
+        check(list.first==7235747 && list.target==5 && !list.ended && !list.sealed && list.parts==vector<wstring>{L"https://a.example/1",L"https://b.example/live/next/2.aac"},"live playlist");
+        check(readSoundList(L"<html>",L"https://b.example/").sealed && readSoundList(L"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n",L"https://b.example/").sealed,"other playlists are left to Windows");
+        // An ID3 tag of three bytes, two frames of nine bytes and a cut-off third.
+        vector<BYTE> sound{'I','D','3',3,0,0,0,0,0,3,1,2,3};
+        for (int i=0;i<2;++i) sound.insert(sound.end(),{0xff,0xf1,0x50,0x80,0x01,0x20,0xfc,0x21,0x22});
+        sound.insert(sound.end(),{0xff,0xf1,0x50,0x80,0x7f,0x20,0xfc});
+        vector<vector<BYTE>> pieces;
+        const auto format=splitSound(sound.data(),sound.size(),pieces);
+        check(format.rate==44100 && format.channels==2 && pieces.size()==2 && pieces[1].size()==9,"live sound frames");
+        for (size_t n=0;n<=sound.size();++n) splitSound(sound.data(),n,pieces);
+        check(splitSound(reinterpret_cast<const BYTE*>("G@garbage bytes"),15,pieces).rate==0,"other sound is refused");
+        report<<"PASS live sound"<<std::endl;
     }
     {
         check(parseVersion(L"v0.1.0")==std::array{0,1,0} && parseVersion(L"12.30.4")==std::array{12,30,4} && *parseVersion(L"v0.10.0")>*parseVersion(L"v0.9.9"),"versions compare by number");

@@ -1,5 +1,6 @@
 #include "bench.hpp"
 #include "shell.hpp"
+#include "stream.hpp"
 #include "update.hpp"
 #include "ask.hpp"
 
@@ -194,16 +195,11 @@ void DesktopBar::tick() {
         if (model.prefs[K_TASKBAR]) applyTaskbar();
         if ((model.dimmer && !IsWindow(model.dimmer->window)) || std::any_of(model.tray.begin(),model.tray.end(),[](const TrayIcon& t){return !IsWindow(t.window);})) trayChanged();
         if (model.updateClock()) draw(bar);
-        if (!model.update.empty() && model.prefs[K_UPDATES] && !model.flow.panel && !showSettings && !fullscreen && idleFor(TB_AWAY_MS)) restartToUpdate();
+        if (!model.update.empty() && model.prefs[K_UPDATES] && !model.flow.panel && !showSettings && !fullscreen && !streamSounding() && !model.finding && idleFor(TB_AWAY_MS)) restartToUpdate();
     }
     if (model.loading && now-playAt>=3500) {
         model.loading=false;
         draw(bar);
-    }
-    if (linger && ((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8001)) {
-        // Without focus the panel is not told about clicks elsewhere.
-        POINT at{}; RECT box{};
-        if (GetCursorPos(&at) && GetWindowRect(fly.handle,&box) && !PtInRect(&box,at) && !bar.atCursor()) dispatch(K_DISMISS);
     }
     if (model.flow.panel==K_SEARCH) {
         const UINT blink=GetCaretBlinkTime();
@@ -314,10 +310,10 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         break;
     case WM_MOUSEACTIVATE:
         if (main) return MA_NOACTIVATE;
-        if (hwnd==fly.handle) { model.flow.passive=0; linger=false; }
+        if (hwnd==fly.handle) model.flow.passive=0;
         return MA_ACTIVATE;
     case WM_ACTIVATE:
-        if (hwnd==fly.handle && LOWORD(wp)==WA_INACTIVE && !inMenu && !linger && !smoke &&
+        if (hwnd==fly.handle && LOWORD(wp)==WA_INACTIVE && !inMenu && !smoke &&
             !model.flow.passive && model.flow.panel && reinterpret_cast<HWND>(lp)!=bar.handle) {
             tb_event(&model.flow,1,K_DISMISS,0);
             syncPanel(false);
@@ -372,6 +368,7 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     }
     case wmAsk: if (main) askNews(); return 0;
+    case wmStream: if (main) streamNews(); return 0;
     case wmSelection:
         if (auto text=main?takeSelection():std::nullopt) {
             model.chat.selection=std::move(*text);
@@ -459,7 +456,7 @@ LRESULT DesktopBar::message(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         hint(0);
         window.pressed=id;
         if (!main) window.key=id;
-        if (hwnd==fly.handle) { model.flow.passive=0; linger=false; }
+        if (hwnd==fly.handle) model.flow.passive=0;
         if (hwnd==fly.handle && id==K_EDIT) { window.key=0; SetFocus(edit); }
         if (auto item=model.target(id)) clicked=*item; else clicked.reset();
         if (const auto* item=main?model.railIcon(id):model.icon(id)) { grabbed=item->token; grabbedAt=pt; ClientToScreen(hwnd,&grabbedAt); }

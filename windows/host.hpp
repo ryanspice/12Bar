@@ -45,7 +45,7 @@ inline constexpr wchar_t appTitle[] = L"12Bar Blood";
 inline constexpr wchar_t mainClass[] = L"12Bar.Blood.Surface.v1";
 inline constexpr wchar_t profileClass[] = L"12Bar.Blood.Flyout.v1";
 inline constexpr wchar_t settingsClass[] = L"12Bar.Blood.Settings.v1";
-inline constexpr UINT wmTray=WM_APP+1, wmForeground=WM_APP+2, wmRefresh=WM_APP+3, wmMedia=WM_APP+4, wmFiles=WM_APP+5, wmAvatar=WM_APP+6, wmBar=WM_APP+7, wmOpen=WM_APP+8, wmFrame=WM_APP+9, wmIcons=WM_APP+10, wmDevices=WM_APP+11, wmWindows=WM_APP+12, wmBackdrop=WM_APP+13, wmTrayIcons=WM_APP+14, wmTitles=WM_APP+15, wmUpdate=WM_APP+16, wmDetails=WM_APP+17, wmAsk=WM_APP+18, wmSelection=WM_APP+19;
+inline constexpr UINT wmTray=WM_APP+1, wmForeground=WM_APP+2, wmRefresh=WM_APP+3, wmMedia=WM_APP+4, wmFiles=WM_APP+5, wmAvatar=WM_APP+6, wmBar=WM_APP+7, wmOpen=WM_APP+8, wmFrame=WM_APP+9, wmIcons=WM_APP+10, wmDevices=WM_APP+11, wmWindows=WM_APP+12, wmBackdrop=WM_APP+13, wmTrayIcons=WM_APP+14, wmTitles=WM_APP+15, wmUpdate=WM_APP+16, wmDetails=WM_APP+17, wmAsk=WM_APP+18, wmSelection=WM_APP+19, wmStream=WM_APP+20;
 inline constexpr int settingsWidth=776, settingsHeight=716;
 
 struct Scene {
@@ -128,6 +128,7 @@ struct Media {
     wstring artist;
     bool playing{};
     bool available{};
+    bool ours{};  // 12Bar plays it
     int progress{-1};
     bool operator==(const Media&) const = default;
 };
@@ -227,7 +228,7 @@ struct Model {
     int hover{}, focus{}, pressed{}, preview{-1}, displays{1};
     D2D1_RECT_F mica{};  // the monitor, in this surface's units
     bool held{}, away{};  // title kept in place after a click
-    bool dark{}, reduced{}, fixture{}, loading{}, hotkey{}, framed{};
+    bool dark{}, reduced{}, fixture{}, loading{}, finding{}, account{}, hotkey{}, framed{};
     float phase{1.0f};
     wstring caption() const;
     wstring stationName() const;
@@ -268,7 +269,7 @@ std::optional<vector<Target>> takeWindows();
 void serviceRequest(int kind);
 bool receiveUpdate(UINT msg,Model& model);
 void stopServices();
-enum MenuCommand { MenuPin=6001, MenuShow, MenuMinimize, MenuMaximize, MenuNew, MenuClose, MenuFolder, MenuLinks, MenuUpdate, MenuLeave, MenuLeft, MenuRight, MenuIcon=6100 };
+enum MenuCommand { MenuPin=6001, MenuShow, MenuMinimize, MenuMaximize, MenuNew, MenuClose, MenuFolder, MenuLinks, MenuUpdate, MenuLeave, MenuLeft, MenuRight, MenuBrowse, MenuStop, MenuIcon=6100 };
 wstring label(int id);
 wstring glyph(int id);
 bool isSlider(int id);

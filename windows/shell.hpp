@@ -119,7 +119,8 @@ struct DesktopBar {
     void addStation();
     void playStation(size_t index);
     void removeStation(size_t index);
-    bool linger{};  // the media panel stays while the browser opens a link
+    wstring playing;  // the link 12Bar was last asked to play
+    void streamNews();
     void applyTray();
     void updateNews();
     void restartToUpdate();

@@ -1,6 +1,8 @@
 #include "details.hpp"
+#include "stream.hpp"
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.System.h>
@@ -281,6 +283,8 @@ void startServices(HWND window) {
                 try {
                     if (!manager) manager=GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
                     auto session=manager.GetCurrentSession();
+                    // What 12Bar plays comes first while it can be heard.
+                    if (streamSounding()) for (const auto& other:manager.GetSessions()) if (ownSession(other.SourceAppUserModelId().c_str())) { session=other; break; }
                     if (session) {
                         using Status=GlobalSystemMediaTransportControlsSessionPlaybackStatus;
                         if (command==K_PLAY) {
@@ -296,6 +300,7 @@ void startServices(HWND window) {
                         if (command==K_STATION) session.TryPauseAsync().get();
                         auto info=session.GetPlaybackInfo();
                         current.available=true;
+                        current.ours=ownSession(session.SourceAppUserModelId().c_str());
                         current.playing=info.PlaybackStatus()==Status::Playing;
                         auto data=session.TryGetMediaPropertiesAsync().get();
                         current.title=data.Title().c_str();
@@ -373,7 +378,7 @@ std::optional<vector<Target>> takeWindows() {
 
 void serviceRequest(int kind) {
     std::lock_guard lock(mutex);
-    request=kind;
+    if (kind || request<0) request=kind;  // 0 only reads again
     ready.notify_all();
 }
 void stopServices() {
